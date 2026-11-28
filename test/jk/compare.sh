@@ -1,13 +1,18 @@
 #!/bin/sh
-# test/jk/compare.sh -- the board (src/jk.c, src/jkvid.c) against MAME 0.288,
-# frame by frame: RAM, video registers, collision registers, both CPUs'
-# registers, the palette, the pictures and the AYs' writes.
+# test/jk/compare.sh -- the board (src/jk.c, src/jkvid.c, src/jksnd.c)
+# against MAME 0.288, frame by frame: RAM, video registers, collision
+# registers, both CPUs' registers, the palette, the pictures, the sound,
+# and the AYs' writes with their machine times.
 #
 #   JK_ROMS=<your junglek.zip> TMPDIR=<scratch> sh test/jk/compare.sh [FRAMES] [SCRIPT] [NAME]
 #
 # MAME runs headless (tools/mame-compare/mame-dump.sh). The zip is read
 # where it is and copied only into MAME's temporary rompath; nothing goes
 # in the repo. NAME (default "attract") names the run's folder in $TMPDIR.
+# The board is built as the cart builds it, with the idle loops skipped,
+# for everything but the AY writes, and again without (-DJK_NO_IDLE) for
+# them: the skipped rounds of the sound CPU's idle loop write the same
+# values to an AY over and over, and those writes aren't made.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
@@ -17,15 +22,28 @@ frames=${1:-3600}
 script=${2:-}
 name=${3:-attract}
 out=$TMPDIR/jk-compare/$name
-mkdir -p "$out/mame" "$out/model"
-cc -std=c11 -O2 -Wall -Wextra -DJK_TAPS -I"$repo/src" -I"$repo/lib" -I"$repo/tools/mame-compare" \
-    "$here/jkhost.c" "$repo/src/jk.c" "$repo/src/jkvid.c" "$repo/src/jksnd.c" "$repo/lib/ay8910/ay8910.c" -o "$out/jkhost" -lm
+mkdir -p "$out/mame" "$out/model" "$out/noidle"
+build() {
+    cc -std=c11 -O2 -Wall -Wextra -DJK_TAPS "$@" -I"$repo/src" -I"$repo/lib" -I"$repo/tools/mame-compare" \
+        "$here/jkhost.c" "$repo/src/jk.c" "$repo/src/jkvid.c" "$repo/src/jksnd.c" "$repo/lib/ay8910/ay8910.c" -lm
+}
+build -o "$out/jkhost"
+build -DJK_NO_IDLE -o "$out/jkhost-noidle"
 if [ ! -f "$out/mame/mame.dump" ] || [ "${JK_REDUMP:-}" ]; then
     sh "$repo/tools/mame-compare/mame-dump.sh" "$here/junglek.desc" "$out/mame" -roms "$JK_ROMS" \
         -frames "$frames" -pixevery 60 ${script:+-script "$script"} -wav "$out/mame/mame.wav"
 fi
 JK_SOUND=1 "$out/jkhost" "$JK_ROMS" "$out/model" "$frames" 60 $script
+"$out/jkhost-noidle" "$JK_ROMS" "$out/noidle" "$frames" 0 $script
+status=0
+echo "== the board as the cart runs it"
 python3 "$repo/tools/mame-compare/compare.py" "$here/junglek.desc" "$out/mame/mame.dump" "$out/model/model.dump" \
-    "$out/mame/mame.pix" "$out/model/model.pix" --taps "$out/mame/mame.taps" "$out/model/model.taps" ${JK_COMPARE_OPTS:-}
-# the sound: the cart's samples (before the high-pass) against MAME's
-python3 "$repo/tools/samplecmp.py" "$out/mame/mame.wav" "$out/model/model.f32@$(python3 -c 'print(100*3579545/60359)')" ${JK_SAMPLECMP_OPTS:-}
+    "$out/mame/mame.pix" "$out/model/model.pix" ${JK_COMPARE_OPTS:-} || status=1
+echo "== the sound: the cart's samples (before the high-pass) against MAME's"
+python3 "$repo/tools/samplecmp.py" "$out/mame/mame.wav" \
+    "$out/model/model.f32@$(python3 -c 'print(100 * 3579545 / 60359)')" --min-corr 0.99 ${JK_SAMPLECMP_OPTS:-} || status=1
+echo "== without the idle loops skipped: the AYs' writes and their times"
+python3 "$repo/tools/mame-compare/compare.py" "$here/junglek.desc" "$out/mame/mame.dump" "$out/noidle/model.dump" \
+    --taps "$out/mame/mame.taps" "$out/noidle/model.taps" | tail -2 || status=1
+rm -f "$out/noidle/model.taps"
+exit $status

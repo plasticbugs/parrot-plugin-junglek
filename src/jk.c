@@ -49,9 +49,12 @@ static const struct {
 #define Z80_WR(cpu, a, d) jk_bus[cpu].wr(a, d)
 // (no I/O map on either CPU: MAME reads 0 from an unmapped port)
 #define Z80_IRQ_VECTOR(cpu) ((uint8_t)sched_irq_ack((cpu) ? IN_SND_IRQ : IN_MAIN_IRQ))
-#ifndef Z80_NO_TRACE
-#define Z80_TRACE(cpu) do { if (jk_trace_hook) jk_trace_hook(cpu); } while (0)
-#endif
+// Before each instruction: the Mac's trace, and the idle loops skipped.
+// (PC and Z.service_attention are lib/z80's own, as z80.c has them where
+// this expands: the instruction's address, and whether an interrupt, a
+// HALT or an EI's delay wants the core's attention.)
+static void jk_hook(int cpu, uint16_t pc, unsigned attention);
+#define Z80_TRACE(cpu) jk_hook(cpu, PC, Z.service_attention)
 #include "z80/z80.c"
 
 #define SCHED_CPUS D_N
@@ -66,6 +69,63 @@ static const struct {
 #else
 #define JK_HOT
 #endif
+
+// ---- the idle loops ------------------------------------------------------------------------
+// Both CPUs spend most of their time in a loop that waits for an
+// interrupt: the main CPU's at 0d14 (NOP NOP NOP JR 0d14: 24 cycles, R
+// up 4), the sound CPU's at 00bf (the DAC to its middle, then (4013)
+// until the NMI or IRQ puts a command there: 91 cycles, R up 8). Within a
+// timeslice nothing can break in: an interrupt comes only with a line
+// that changes between slices, and the core sees it then (its service
+// attention). So once a loop has gone round once with nothing else in
+// between (an interrupt handler can change what the loop reads, as the
+// sound CPU's IRQ puts a command in (4013)), every round after it is the
+// same, and the whole rounds that fit in the slice's cycles are taken at
+// once: the cycles eaten and R moved on, everything else as the rounds
+// leave it. MAME's results are the same, cycle for cycle (test/jk); only
+// the sound CPU's writes to the AYs in those rounds, which change
+// nothing, aren't made.
+#ifndef JK_NO_IDLE
+static const struct {
+    uint16_t top, last;                 // the loop's first instruction and its last (the jump back)
+    uint8_t cycles, r;
+} idle_loop[2] = {{0x0d14, 0x0d17, 24, 4}, {0x00bf, 0x00d2, 91, 8}};
+static uint16_t prev_pc[2];
+static uint8_t clean[2];                // since the loop's top, only the loop's instructions
+#endif
+uint32_t jk_idle_skips[2];
+
+static JK_HOT void jk_hook(int cpu, uint16_t pc, unsigned attention) {
+#ifndef Z80_NO_TRACE
+    if (jk_trace_hook) jk_trace_hook(cpu);
+#endif
+#ifndef JK_NO_IDLE
+    const uint16_t was = prev_pc[cpu];
+    prev_pc[cpu] = pc;
+    if (pc < idle_loop[cpu].top || pc > idle_loop[cpu].last) {
+        clean[cpu] = 0;
+        return;
+    }
+    if (pc != idle_loop[cpu].top) return;
+    const int round = clean[cpu] && was == idle_loop[cpu].last;   // a whole round, from the top
+    clean[cpu] = 1;
+    if (!round || attention) return;
+#ifdef JK_IDLE_MASK
+    if (!(JK_IDLE_MASK >> cpu & 1)) return;
+#endif
+    const int period = idle_loop[cpu].cycles, left = z80_icount(cpu);
+    if (left <= period) return;
+    const int k = (left - 1) / period;  // (at least a cycle left: the slice ends where it would have)
+    z80_adjust_icount(cpu, -k * period);
+    z80_regs_t r;
+    z80_regs(cpu, &r);
+    r.r = (uint8_t)((r.r & 0x80) | ((r.r + k * idle_loop[cpu].r) & 0x7f));
+    z80_set_regs(cpu, &r);
+    jk_idle_skips[cpu]++;
+#else
+    (void)cpu, (void)pc, (void)attention;
+#endif
+}
 
 // ---- the screen's times (MAME's set_raw(6 MHz, 384, 0, 256, 264, 16, 240)) ------------------
 // frame_period = HZ_TO_ATTOSECONDS(6000000) * 384 * 264, scantime = it / 264

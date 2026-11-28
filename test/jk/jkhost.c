@@ -87,7 +87,8 @@ static void trace(int cpu) {
     if (frames_done >= trace_to) return;
     jk_regs_t r;
     jk_regs(cpu, &r);
-    fprintf(trf[cpu], "%04X\n", r.pc);
+    if (getenv("JK_TRACE_CYCLES")) fprintf(trf[cpu], "%04X %llu %04X\n", r.pc, (unsigned long long)jk_total(cpu), r.af);
+    else fprintf(trf[cpu], "%04X\n", r.pc);
 }
 
 static void input(const char *name, unsigned v) {
