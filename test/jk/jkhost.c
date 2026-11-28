@@ -49,22 +49,25 @@ static int load_roms(const char *zip) {
     return 1;
 }
 
-// ---- the pictures: the one MAME's frame_done sees is the one finished a VBLANK before
-static uint32_t pic[2][JK_W * JK_H];
+// ---- the pictures: the one MAME's frame_done sees is the one finished a
+// VBLANK before, its pens in the palette as it is now (the screen's bitmap
+// holds pens, and screen:pixels() looks them up when it's called)
+static uint8_t pic[2][JK_W * JK_H];
 static int pic_cur;
 static jkvid_snap_t snap;
 static void vblank(void) {
     jkvid_prep_t p;
-    uint32_t pal[64];
-    uint8_t line[256];
     jkvid_snap(&snap);
     jkvid_prep(&p, &snap);
-    jkvid_palette(pal);
     pic_cur ^= 1;
-    for (int y = 0; y < JK_H; y++) {
-        jkvid_row(&p, y + JK_Y0, line);
-        for (int x = 0; x < JK_W; x++) pic[pic_cur][y * JK_W + x] = pal[line[x] & 63];
-    }
+    for (int y = 0; y < JK_H; y++) jkvid_row(&p, y + JK_Y0, pic[pic_cur] + y * JK_W);
+}
+static void write_pix(FILE *f, uint32_t n) {
+    static uint32_t rgb[JK_W * JK_H];
+    uint32_t pal[64];
+    jkvid_palette(pal);
+    for (int i = 0; i < JK_W * JK_H; i++) rgb[i] = pal[pic[pic_cur ^ 1][i] & 63];
+    mc_pix(f, n, JK_W, JK_H, rgb);
 }
 
 // ---- the AYs' writes, with the machine time inside them
@@ -107,7 +110,7 @@ int main(int argc, char **argv) {
     const uint32_t frames = (uint32_t)strtoul(argv[3], NULL, 0);
     const uint32_t pixevery = (uint32_t)strtoul(argv[4], NULL, 0);
     mc_script_t script = {0};
-    if (argc > 5 && !mc_script_load(argv[5], &script)) {
+    if (argc > 5 && mc_script_load(argv[5], &script) != 0) {
         fprintf(stderr, "jkhost: can't read %s\n", argv[5]);
         return 1;
     }
@@ -138,7 +141,7 @@ int main(int argc, char **argv) {
     for (uint32_t n = 1; n <= frames; n++) {
         jk_run_frame(n);
         frames_done = n;
-        if (pix && n % pixevery == 0) mc_pix(pix, n, JK_W, JK_H, pic[pic_cur ^ 1]);
+        if (pix && n % pixevery == 0) write_pix(pix, n);
         for (int i = 0; i < script.n; i++)
             if (script.ev[i].frame == n) input(script.ev[i].name, script.ev[i].value);
         mc_begin(dump, "JKFR", n);
