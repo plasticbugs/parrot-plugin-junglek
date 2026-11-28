@@ -15,9 +15,12 @@
 #include "arcade/arcscreen.h"
 #include "cvsd.h"                       // fs_t
 
-// the console DAC's levels for 1.0 of the board's output (tools/loudness.sh)
+// the console DAC's levels for 1.0 of the board's output: a played minute
+// measures -24.0 dBFS rms in tools/loudness.sh (cartridges -20.5 to -23.9;
+// 1500 was -25.5). The yell, a 1-bit sample at the DAC's full swing, goes
+// through arcdac's soft knee either way (5% of the samples at 2000)
 #ifndef JK_LEVELS
-#define JK_LEVELS 1500.0f
+#define JK_LEVELS 2000.0f
 #endif
 // The picture's bands of 8 lines (24 a picture) drawn in a list: while
 // the list's work, as estimated, leaves room for one more under

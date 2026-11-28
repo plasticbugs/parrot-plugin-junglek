@@ -1,25 +1,43 @@
 # Jungle King
 
-Taito's Jungle King (1982) on the ColecoVision, from your own MAME set.
+Taito's Jungle King (1982) on the ColecoVision. The arcade board runs on the cart from your own MAME set, with its sound and picture as MAME has them.
 
 ## Controls
 
-- Stick, fire buttons and keypad: shown on the TV and counted as you press them
-- A USB game pad: works like the console's controller. The d-pad or left stick is the stick, B and A are the fire buttons, and X and Y are the keypad's \* and #. Its buttons and sticks show on the TV.
+- Stick: run, swim and duck
+- Either fire button: jump, or stab while swimming
+- Keypad \* or #: put in a coin
+- Keypad 1: one player. 2: two players, taking turns on the same controller
+- A USB pad: the d-pad or left stick moves, any face button jumps, - puts in a coin and + starts
 - RESET, or both fire buttons and \* held for 2 seconds (Select and Start on a USB pad): back to the cart's menu
 
 ## What it needs
 
-- For game pads, you need a powered USB hub between them and the cart, because the cart can't power them.
-- Its files go in `/JUNGLEK` on the card.
+- Copy `JUNGLEK.CVP` to `/PLUGINS/ARCADE` on the card.
+- Copy your MAME `junglek.zip` (MAME 0.288's set, 21 files) to `/JUNGLEK`. The files can also go there loose, unzipped. The plugin checks each one and names the first that's missing or wrong.
+- For a USB pad, you need a powered USB hub between it and the cart, because the cart can't power it.
+
+The game is set the way MAME sets it: 3 lives, 1 coin for 1 credit, no extra lives.
+
+## The picture
+
+The arcade's picture is 256 by 224 and the console's is 256 by 192. The score lines at the top and the credit line at the bottom stay full size, and the lines between are squeezed into the rest, about one pair of lines in six made into one. The colours are the nearest of the console's 15. The board runs at full speed with all its sound, and the picture is redrawn a band at a time in the time that's left, about 12 times a second (6 to 20).
+
+After RESET, the menu shows the plugin's note, like `JK 12/s 0 late 14.2ms`: pictures in the last second, lists the console had to play twice since the game started, and the longest a list took to make in the last second.
 
 ## Credits
 
+- MAME 0.288's Taito SJ driver (`taitosj.cpp`, `taitosj_m.cpp`, `taitosj_v.cpp`), by Nicola Salmoria, BSD 3-Clause: <https://github.com/mamedev/mame>
+- MAME 0.288's Z80, by Juergen Buchmueller and Andrei I. Holub, BSD 3-Clause, as the kit's lib/z80: <https://github.com/mamedev/mame>
+- MAME 0.288's AY-3-8910, by Couriersud, BSD 3-Clause, as the kit's lib/ay8910: <https://github.com/mamedev/mame>
+- MAME 0.288's scheduler, by Aaron Giles, BSD 3-Clause, as the kit's lib/sched: <https://github.com/mamedev/mame>
 - Parrot Cart plugin template and SDK, by the Parrot Cart contributors, MIT: <https://github.com/plasticbugs/parrot-plugin-template>
 - TinyUSB, by Ha Thach and contributors, MIT: <https://github.com/hathach/tinyusb>
 - Raspberry Pi Pico SDK, BSD 3-Clause: <https://github.com/raspberrypi/pico-sdk>
 
-Source: put your repository's address here.
+Jungle King is Taito's. The plugin has none of its ROMs and reads yours from the card.
+
+Source: <https://github.com/plasticbugs/parrot-plugin-junglek>
 
 ## License
 
@@ -27,16 +45,20 @@ BSD-3-Clause. See LICENSE. THIRD-PARTY.md lists the parts that came from other p
 
 ## Building
 
-Your code is in `src/main.c`, where it says YOUR CODE. To build `build/JUNGLEK.CVP`:
-
 ```sh
 cmake -B build -G Ninja \
   -DPICO_SDK_PATH=$HOME/pico-sdk
 ninja -C build
 ```
 
-- docs/getting-started.md: installing the tools, and using the card
-- docs/features.md: the features and how to use them
-- docs/testing.md: `test/run.sh junglek junglek-usb` tries it on a model of the console
-- docs/simulator.md: `sim/run.sh src` plays it in a window, with sound and controls
-- docs/release-checklist.md: what to check before you tag a release
+That makes `build/JUNGLEK.CVP`.
+
+## Testing
+
+The tests need your `junglek.zip` and never copy it into the repository.
+
+- `test/jk/compare.sh`: the board against MAME 0.288 frame by frame: RAM, registers, pictures, every AY write and the sound. It needs `mame`, and `MAME_SRC` set to MAME's source at the same version.
+- `JK_ROMS=junglek.zip test/run.sh junglek junglek-usb junglek-noroms`: the plugin on the kit's model of the console, played from the keypad and from a USB pad, then replayed through the real kernel in MAME. `MAME_ROMPATH` is a folder with the ColecoVision BIOS.
+- `test/bench.c`: each list's time on the cart's CPU with `tools/armcount`. The top of the file says how to run it.
+
+`docs/testing.md` covers the model of the console, and `docs/simulator.md` covers playing it on the Mac with `sim/run.sh src`.

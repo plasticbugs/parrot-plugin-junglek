@@ -38,6 +38,7 @@ typedef struct {
     uint8_t cur_cm[64];
     jkvid_prep_t cur_p;
     uint8_t win[WIN][JK_W];             // source lines win_lo on
+    uint8_t line_new[JK_H];             // the last picture each source line changed in (its number's low byte)
 } game_t;
 // the card's file system is needed only to load the ROMs, and the game's
 // buffers only after
@@ -48,7 +49,6 @@ static union {
 #define G (u.g)
 fs_t *jkcart_fs(void) { return &u.fs; }
 static uint32_t line_hash[JK_H];        // each source line's hash in the last picture it was made for
-static uint8_t line_new[JK_H];          // the last picture it changed in (its number's low byte)
 static int win_lo, win_n;
 static scfit_squeeze_t q;
 static uint8_t cm[64];                  // each pen's colour, as the palette is now
@@ -104,10 +104,10 @@ static bool band_lines(int lo, int hi) {
             const uint32_t h = hash_line(G.win[y - lo]);
             if (h != line_hash[y]) {
                 line_hash[y] = h;
-                line_new[y] = (uint8_t)pic_no;
+                G.line_new[y] = (uint8_t)pic_no;
             }
         }
-        changed |= line_new[y] == (uint8_t)pic_no;   // (a match 256 pictures on only sends a band again)
+        changed |= G.line_new[y] == (uint8_t)pic_no;   // (a match 256 pictures on only sends a band again)
     }
     return changed;
 }

@@ -8,6 +8,7 @@ projects and keep their original licenses:
 
 | Where | What | License |
 |---|---|---|
+| `src/jk.c`, `src/jk.h`, `src/jkvid.c`, `src/jkvid.h`, `src/jksnd.c`, `src/jksnd.h`, `src/jkroms.h` | the Taito SJ board for Jungle King, from [MAME](https://github.com/mamedev/mame) 0.288's `src/mame/taito/taitosj.cpp`, `taitosj_m.cpp`, `taitosj_v.cpp` and `taitosj.h` (Nicola Salmoria), in C, without the 68705 | BSD 3-Clause (`LICENSE`, the same terms) |
 | `sdk/firmware/revc/sdk/tinyusb/` | [TinyUSB](https://github.com/hathach/tinyusb) (Ha Thach and contributors), with the cart's fixes, listed in its `VENDORED.md` | MIT (`sdk/firmware/revc/sdk/tinyusb/LICENSE`) |
 | `sdk/firmware/revc/midihello/tinyusb_fix/hub.c` | TinyUSB 0.18's hub driver with one fix (used only when a plugin builds against the pico-sdk's TinyUSB) | MIT (its header) |
 | `sim/third_party/rtmidi/` | [RtMidi](https://github.com/thestk/rtmidi) 6.1.0 (Gary P. Scavone and contributors), unchanged, listed in its `VENDORED.md`: the simulator's MIDI ports | MIT-style (`sim/third_party/rtmidi/LICENSE`) |

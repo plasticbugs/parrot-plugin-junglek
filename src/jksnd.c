@@ -25,7 +25,7 @@
 static aycart_t snd;
 static uint64_t tick;                   // the AYs' next tick to make
 static uint8_t gate = 1, dac, dacvol;   // as MAME starts them: gain 1, code 0, NODE_01 0
-static float vtab[256];                 // the DAC's swing V for each port B value
+static float vol;                       // the DAC's swing V for dacvol (vol_of)
 
 #if defined(PICO_ON_DEVICE) && PICO_ON_DEVICE
 #define JKS_HOT __attribute__((section(".time_critical.jksnd")))
@@ -33,29 +33,33 @@ static float vtab[256];                 // the DAC's swing V for each port B val
 #define JKS_HOT
 #endif
 
+// the DAC's swing for a port B value: DISCRETE_DAC_R1 with
+// taitosj_dacvol_ladder (no bias, no ground resistor, no capacitor, 3.4 V
+// for a 1), and DISCRETE_OUTPUT's gain 9637 / 32768. Worked out when port B
+// changes, which is seldom (a table of the 256 took 1 KB of RAM)
+static float __attribute__((noinline)) vol_of(uint8_t v) {
+    static const double r[8] = {680e3, 330e3, 150e3, 82e3, 39e3, 20e3, 10e3, 4.7e3};
+    double g = 0, i = 0;
+    const int data = v ^ 0xff;          // dacvol_w: the 7416 inverts
+    for (int b = 0; b < 8; b++) {
+        g += 1.0 / r[b];
+        if (data >> b & 1) i += 3.4 / r[b];
+    }
+    return (float)(i / g * 9637.0 / 32768.0);
+}
+
 void jksnd_init(float levels) {
     aycart_init(&snd, JK_AY_RATE, ARC_PCM_PERIOD_T, ARC_PCM_N, ARC_CONSOLE_HZ, 2, 15.0f, levels);
-    // DISCRETE_DAC_R1 with taitosj_dacvol_ladder: no bias, no ground resistor,
-    // no capacitor, 3.4 V for a 1; DISCRETE_OUTPUT's gain 9637 / 32768
-    static const double r[8] = {680e3, 330e3, 150e3, 82e3, 39e3, 20e3, 10e3, 4.7e3};
-    double g = 0;
-    for (int b = 0; b < 8; b++) g += 1.0 / r[b];
-    for (int v = 0; v < 256; v++) {
-        const int data = v ^ 0xff;      // dacvol_w: the 7416 inverts
-        double i = 0;
-        for (int b = 0; b < 8; b++)
-            if (data >> b & 1) i += 3.4 / r[b];
-        vtab[v] = (float)(i / g * 9637.0 / 32768.0);
-    }
     tick = 0;
     gate = 1;
     dac = 0;
     dacvol = 0xff;                      // (NODE_01 starts at 0: port B 0xff)
+    vol = vol_of(dacvol);
 }
 
 double jksnd_rate(void) { return snd.sample_hz; }
 
-static inline float dac_level(void) { return gate ? 0.15f * vtab[dacvol] * (2.0f * dac / 256.0f - 1.0f) : 0.0f; }
+static inline float dac_level(void) { return gate ? 0.15f * vol * (2.0f * dac / 256.0f - 1.0f) : 0.0f; }
 
 // the board's output, a bin's mean: n ticks of the AYs from `tick`
 static JKS_HOT float bin(int n) {
@@ -73,7 +77,7 @@ static JKS_HOT float bin(int n) {
             t = e->t;
         }
         if (e->kind == JK_EV_DAC) dac = e->value;
-        else if (e->kind == JK_EV_VOL) dacvol = e->value;
+        else if (e->kind == JK_EV_VOL) vol = vol_of(dacvol = e->value);
         else gate = e->value;
         jk.ev_tail++;
     }
