@@ -108,11 +108,25 @@ static JKV_HOT int layer_px(const jkvid_prep_t *p, int l, int x, int y) {
     const int lx = (x - p->sx[l]) & 255;
     const int ly = (y - p->sy[l][lx >> 3]) & 255;
     const int ux = p->fx ? 255 - lx : lx, uy = p->fy ? 255 - ly : ly;
-    const unsigned code = p->s->vram[l][(uy >> 3) * 32 + (ux >> 3)];
+    const unsigned code = p->vram[l][(uy >> 3) * 32 + (ux >> 3)];
     const unsigned at = p->lbase[l] + code * 8 + (unsigned)(uy & 7);
     const int b = ux & 7;
     const int px = (jk.chr[at] >> b & 1) | (jk.chr[at + 0x800] >> b & 1) << 1 | (jk.chr[at + 0x1000] >> b & 1) << 2;
     return px ? p->lcolor[l] + px : JKVID_CLEAR;
+}
+
+static void snap_regs(jkvid_regs_t *r) {
+    memcpy(r->colscroll, jk.d0, sizeof r->colscroll);
+    memcpy(r->spr, jk.spr + spage(), sizeof r->spr);
+    memcpy(r->scroll, jk.scroll, 6);
+    memcpy(r->colorbank, jk.colorbank, 2);
+    r->video_mode = jk.video_mode;
+    r->priority = jk.priority;
+}
+
+void jkvid_snap(jkvid_snap_t *s) {
+    memcpy(s->vram, jk.tram + 0x400, sizeof s->vram);
+    snap_regs(&s->r);
 }
 
 void jkvid_vblank(void) {
@@ -138,16 +152,10 @@ void jkvid_vblank(void) {
     }
     // sprite against the layers: each sprite's pixels against what each
     // enabled layer has under it (the layers as copy_layer scrolls them)
-    static jkvid_snap_t snap;
+    static jkvid_regs_t regs;
     jkvid_prep_t p;
-    memcpy(snap.vram, jk.tram + 0x400, sizeof snap.vram);
-    memcpy(snap.colscroll, jk.d0, sizeof snap.colscroll);
-    memcpy(snap.scroll, jk.scroll, 6);
-    memcpy(snap.colorbank, jk.colorbank, 2);
-    snap.video_mode = jk.video_mode;
-    snap.priority = jk.priority;
-    memcpy(snap.spr, jk.spr + spage(), sizeof snap.spr);
-    jkvid_prep(&p, &snap);
+    snap_regs(&regs);
+    jkvid_prep_from(&p, &regs, (const uint8_t (*)[0x400])(jk.tram + 0x400));
     const int en = jk.video_mode >> 4 & 7;
     if (!en) return;
     for (int which = 0; which < 0x20; which++) {
@@ -174,19 +182,11 @@ void jkvid_vblank(void) {
 }
 
 // ---- the picture ------------------------------------------------------------------------------
-void jkvid_snap(jkvid_snap_t *s) {
-    memcpy(s->vram, jk.tram + 0x400, sizeof s->vram);
-    memcpy(s->colscroll, jk.d0, sizeof s->colscroll);
-    memcpy(s->spr, jk.spr + spage(), sizeof s->spr);
-    memcpy(s->scroll, jk.scroll, 6);
-    memcpy(s->colorbank, jk.colorbank, 2);
-    s->video_mode = jk.video_mode;
-    s->priority = jk.priority;
-}
+void jkvid_prep(jkvid_prep_t *p, const jkvid_snap_t *s) { jkvid_prep_from(p, &s->r, s->vram); }
 
-void jkvid_prep(jkvid_prep_t *p, const jkvid_snap_t *s) {
+void jkvid_prep_from(jkvid_prep_t *p, const jkvid_regs_t *s, const uint8_t (*vram)[0x400]) {
     static const int fudge1[3] = {3, 1, -1}, fudge2[3] = {8, 10, 12};
-    p->s = s;
+    p->vram = vram;
     p->fx = s->video_mode & 1;
     p->fy = s->video_mode >> 1 & 1;
     memcpy(p->order, draw_order[s->priority & 0x1f], 4);
@@ -248,7 +248,7 @@ void jkvid_prep(jkvid_prep_t *p, const jkvid_snap_t *s) {
 
 // a layer over line y of the picture (copyscrollbitmap_trans)
 static JKV_HOT void row_layer(const jkvid_prep_t *p, int l, int y, uint8_t *out) {
-    const uint8_t *vram = p->s->vram[l];
+    const uint8_t *vram = p->vram[l];
     const unsigned base = p->lbase[l];
     const uint8_t color = p->lcolor[l];
     // x on the screen = lx + sx: the layer's columns one 8-pixel group at a time
@@ -304,6 +304,74 @@ JKV_HOT void jkvid_row(const jkvid_prep_t *p, int y, uint8_t *out) {
             row_sprites(p, y, out);
         else if (p->on[w - 1])
             row_layer(p, w - 1, y, out);
+    }
+}
+
+// ---- the picture turned the right way up (the game is ROT180) -----------------------------------
+// The board flips both ways (video mode bits 0 and 1, which the game sets),
+// and the monitor is upside down, so turned round the layers are the tile
+// maps as they are: upright pixel (X, Y), Y = 0 the top line shown, is
+// bitmap (255 - X, 239 - Y), and a layer's pixel there is its tile map's
+// at ((X + scrollx) & 255, (Y + 16 + scrolly[31 - column]) & 255). This
+// draws that directly, 8 pixels a tile, in the console's colours (cm: a
+// TMS9918 colour for each of the 64 pens). Without both flips it falls
+// back to jkvid_row, turned.
+static JKV_HOT void up_layer(const jkvid_prep_t *p, int l, int Y, const uint8_t *cm, uint8_t *out) {
+    const uint8_t *vram = p->vram[l];
+    const unsigned base = p->lbase[l];
+    const uint8_t *lut = cm + p->lcolor[l];
+    const int sx = p->sx[l];
+    for (int t = 0; t < 32; t++) {
+        const int uy = (Y + 16 + p->sy[l][31 - t]) & 255;
+        uint32_t v = chr_line(base + vram[(uy >> 3) * 32 + t] * 8u + (unsigned)(uy & 7));
+        if (!v) continue;
+        const int x0 = (8 * t - sx) & 255;
+        if (x0 <= 248) {
+            uint8_t *o = out + x0;
+            for (int i = 0; i < 8; i++, v >>= 4)
+                if (v & 15) o[i] = lut[v & 15];
+        } else {
+            for (int i = 0; i < 8; i++, v >>= 4)
+                if (v & 15) out[(x0 + i) & 255] = lut[v & 15];
+        }
+    }
+}
+
+static JKV_HOT void up_sprites(const jkvid_prep_t *p, int Y, const uint8_t *cm, uint8_t *out) {
+    const int y = 239 - Y;
+    for (int k = 0; k < p->nspr; k++) {
+        const int j = y - p->spr[k].y;
+        if (j < 0 || j > 15) continue;
+        const int r = p->spr[k].flipy ? 15 - j : j;
+        const unsigned at = spr_row_at(p->spr[k].base, p->spr[k].code, r);
+        const uint64_t line = (uint64_t)spr_half(at) | (uint64_t)spr_half(at + 8) << 32;
+        if (!line) continue;
+        const uint8_t *lut = cm + p->spr[k].color;
+        for (int i = 0; i < 16; i++) {
+            const int px = (int)(line >> (4 * (p->spr[k].flipx ? 15 - i : i)) & 15);
+            if (!px) continue;
+            const int x = p->spr[k].x + i;
+            if (x >= p->clip_x0 && x <= p->clip_x1) out[255 - x] = lut[px];
+            const int x2 = x - 256;
+            if (x2 >= p->clip_x0 && x2 <= p->clip_x1) out[255 - x2] = lut[px];
+        }
+    }
+}
+
+JKV_HOT void jkvid_row_up(const jkvid_prep_t *p, int Y, const uint8_t *cm, uint8_t *out) {
+    if (!(p->fx && p->fy)) {
+        uint8_t row[256];
+        jkvid_row(p, 239 - Y, row);
+        for (int x = 0; x < 256; x++) out[x] = cm[row[255 - x] & 63];
+        return;
+    }
+    memset(out, cm[p->bg], 256);
+    for (int i = 0; i < 4; i++) {
+        const int w = p->order[i];
+        if (w == 0)
+            up_sprites(p, Y, cm, out);
+        else if (p->on[w - 1])
+            up_layer(p, w - 1, Y, cm, out);
     }
 }
 

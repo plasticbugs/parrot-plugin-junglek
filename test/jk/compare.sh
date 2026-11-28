@@ -24,7 +24,7 @@ name=${3:-attract}
 out=$TMPDIR/jk-compare/$name
 mkdir -p "$out/mame" "$out/model" "$out/noidle"
 build() {
-    cc -std=c11 -O2 -Wall -Wextra -DJK_TAPS "$@" -I"$repo/src" -I"$repo/lib" -I"$repo/tools/mame-compare" \
+    cc -std=c11 -O2 -Wall -Wextra -DJK_TAPS -DZ80_COMPACT=1 "$@" -I"$repo/src" -I"$repo/lib" -I"$repo/tools/mame-compare" \
         "$here/jkhost.c" "$repo/src/jk.c" "$repo/src/jkvid.c" "$repo/src/jksnd.c" "$repo/lib/ay8910/ay8910.c" -lm
 }
 build -o "$out/jkhost"
@@ -40,8 +40,18 @@ echo "== the board as the cart runs it"
 python3 "$repo/tools/mame-compare/compare.py" "$here/junglek.desc" "$out/mame/mame.dump" "$out/model/model.dump" \
     "$out/mame/mame.pix" "$out/model/model.pix" ${JK_COMPARE_OPTS:-} || status=1
 echo "== the sound: the cart's samples (before the high-pass) against MAME's"
-python3 "$repo/tools/samplecmp.py" "$out/mame/mame.wav" \
-    "$out/model/model.f32@$(python3 -c 'print(100 * 3579545 / 60359)')" --min-corr 0.99 ${JK_SAMPLECMP_OPTS:-} || status=1
+rate=$(python3 -c 'print(100 * 3579545 / 60359)')
+# (the attract mode is silent: samplecmp has nothing to line up, so a
+# run silent in MAME after the high-pass needs the same of the cart)
+if python3 "$here/silent.py" "$out/mame/mame.wav" "$out/model/model.f32@$rate"; then
+    :
+else
+    case $? in
+    2) python3 "$repo/tools/samplecmp.py" "$out/mame/mame.wav" "$out/model/model.f32@$rate" \
+           --min-corr 0.99 ${JK_SAMPLECMP_OPTS:-} || status=1 ;;
+    *) status=1 ;;
+    esac
+fi
 echo "== without the idle loops skipped: the AYs' writes and their times"
 python3 "$repo/tools/mame-compare/compare.py" "$here/junglek.desc" "$out/mame/mame.dump" "$out/noidle/model.dump" \
     --taps "$out/mame/mame.taps" "$out/noidle/model.taps" | tail -2 || status=1

@@ -56,12 +56,23 @@ static int load_roms(const char *zip) {
 static uint8_t pic[2][JK_W * JK_H];
 static int pic_cur;
 static jkvid_snap_t snap;
+static uint32_t up_checked, up_wrong;
 static void vblank(void) {
     jkvid_prep_t p;
     jkvid_snap(&snap);
     jkvid_prep(&p, &snap);
     pic_cur ^= 1;
     for (int y = 0; y < JK_H; y++) jkvid_row(&p, y + JK_Y0, pic[pic_cur] + y * JK_W);
+    // the cart's way (upright, a line at a time) against it, pen for pen
+    static uint8_t ident[64];
+    for (int i = 0; i < 64; i++) ident[i] = (uint8_t)i;
+    for (int Y = 0; Y < JK_H; Y++) {
+        uint8_t up[JK_W];
+        jkvid_row_up(&p, Y, ident, up);
+        const uint8_t *b = pic[pic_cur] + (JK_H - 1 - Y) * JK_W;
+        for (int x = 0; x < JK_W; x++) up_wrong += up[x] != b[JK_W - 1 - x];
+        up_checked += JK_W;
+    }
 }
 static void write_pix(FILE *f, uint32_t n) {
     static uint32_t rgb[JK_W * JK_H];
@@ -203,6 +214,8 @@ int main(int argc, char **argv) {
         fclose(wav);
         fprintf(stderr, "jkhost: %llu samples at %.3f a second\n", (unsigned long long)made, jksnd_rate());
     }
-    fprintf(stderr, "jkhost: %u frames, watchdog %u\n", frames, jk.watchdog_fired);
+    fprintf(stderr, "jkhost: %u frames, watchdog %u; upright lines: %u of %u pixels wrong\n", frames, jk.watchdog_fired,
+            up_wrong, up_checked);
+    if (up_wrong) return 1;
     return 0;
 }

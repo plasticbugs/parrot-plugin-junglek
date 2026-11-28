@@ -41,11 +41,11 @@
 
 // the DAC's events for the sound (jksnd.c): what changed, at what time
 enum { JK_EV_DAC, JK_EV_VOL, JK_EV_GATE };
-typedef struct {
+typedef struct __attribute__((packed, aligned(2))) {   // 6 bytes
     uint32_t t;                         // in the AYs' clock, 1.5 MHz, from power on (low 32 bits)
     uint8_t kind, value;
 } jk_ev_t;
-#define JK_EVQ 1024                     // a power of 2 (the busiest frame of a game had 201)
+#define JK_EVQ 512                      // a power of 2 (the busiest frame of a game had 201; the sound takes them every list)
 
 typedef struct {
     // ---- the ROMs (the board's own copies: pointers to the plugin's)

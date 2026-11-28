@@ -3,7 +3,8 @@
 #   cmake -B build -G Ninja -DPICO_SDK_PATH=$HOME/pico-sdk
 #   ninja -C build                     -> build/JUNGLEK.CVP
 #
-# and copy the .CVP into the card's /PLUGINS folder (docs/getting-started.md).
+# and copy the .CVP into the card's /PLUGINS/ARCADE folder, and your MAME
+# junglek.zip into /JUNGLEK (README.md).
 # Made by tools/new-plugin.py.
 cmake_minimum_required(VERSION 3.13)
 include(cmake/parrotcart.cmake)
@@ -17,8 +18,22 @@ set(BUILD_EPOCH 1795824000)
 set(CMAKE_C_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_EPOCH})
 set(CMAKE_CXX_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_EPOCH})
 
-add_executable(jungle_king src/main.c)
-parrotcart_frames(jungle_king)           # a whole picture every TV frame: the frame kernel
+add_executable(jungle_king src/main.c src/jk.c src/jkvid.c src/jksnd.c)
+# the board on the kit's libraries (lib/*/README.md)
+target_sources(jungle_king PRIVATE
+    ${PARROTCART_DIR}/lib/ay8910/ay8910.c
+    ${PARROTCART_DIR}/lib/arcade/arclist.c ${PARROTCART_DIR}/lib/arcade/arcdac.c
+    ${PARROTCART_DIR}/lib/arcade/arcscreen.c ${PARROTCART_DIR}/lib/arcade/arcroms.c
+    ${PARROTCART_DIR}/lib/scalen/scalen.c ${PARROTCART_DIR}/lib/scalen/scfit.c
+    ${PARROTCART_SDK}/sdk/swzip.c)
+target_include_directories(jungle_king PRIVATE src)
+# the board's file includes lib/z80 and lib/sched, built as the plugins build
+# their emulation (lib/z80/README.md)
+set_source_files_properties(src/jk.c PROPERTIES COMPILE_OPTIONS "-O3;-fno-data-sections")
+# Z80_COMPACT 1: the core 21 KB smaller for 2% more time (lib/z80/README.md,
+# "A smaller core"), so it all fits in the cart's RAM
+target_compile_definitions(jungle_king PRIVATE Z80_NO_TRACE Z80_COMPACT=1)
+parrotcart_frames(jungle_king BACK_TO_BACK)   # lists with samples, back to back (lib/arcade)
 
 # The features (docs/features.md). Each one links its code, sets up the
 # USB port with only what it needs, and puts its flag in the .CVP's USES:
@@ -28,7 +43,7 @@ parrotcart_frames(jungle_king)           # a whole picture every TV frame: the f
 #   CARD                          the card: files and saves (a plugin with
 #                                 OPENS needs it to read its file)
 # To add one later, add its word here and its code to src/main.c.
-cvcart_features(jungle_king PADS)
+cvcart_features(jungle_king PADS CARD)
 
 # The plugin (docs/plugin-rules.md): the ID is yours for good; the version
 # is the release's tag without its v.
