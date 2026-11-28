@@ -117,5 +117,9 @@ typedef struct {
 } jk_regs_t;
 void jk_regs(int cpu, jk_regs_t *r);
 uint64_t jk_total(int cpu);
+// the idle loops skipped (jk.c): how many times, and the cycles they took
+extern uint32_t jk_idle_skips[2];
+extern uint64_t jk_idle_cycles[2];
+extern uint32_t jk_ay_writes;           // writes to the AYs' data registers
 
 #endif

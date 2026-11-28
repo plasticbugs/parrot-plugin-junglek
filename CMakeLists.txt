@@ -18,7 +18,7 @@ set(BUILD_EPOCH 1795824000)
 set(CMAKE_C_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_EPOCH})
 set(CMAKE_CXX_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_EPOCH})
 
-add_executable(jungle_king src/main.c src/jk.c src/jkvid.c src/jksnd.c)
+add_executable(jungle_king src/main.c src/jkcart.c src/jk.c src/jkvid.c src/jksnd.c)
 # the board on the kit's libraries (lib/*/README.md)
 target_sources(jungle_king PRIVATE
     ${PARROTCART_DIR}/lib/ay8910/ay8910.c

@@ -21,6 +21,7 @@
 
 static uint8_t draw_order[32][4];       // MAME's m_draw_order: [priority][0 bottom .. 3 top]
 static uint32_t spread[256];            // a byte's 8 bits, each to its own nibble (bit 0 to nibble 0)
+static uint8_t rev8[256];               // a byte's bits the other way round
 
 void jkvid_init(void) {
     // compute_draw_order
@@ -38,6 +39,10 @@ void jkvid_init(void) {
         for (int k = 0; k < 8; k++)
             if (b & (1 << k)) v |= 1u << (4 * k);
         spread[b] = v;
+        uint8_t r = 0;
+        for (int k = 0; k < 8; k++)
+            if (b & (1 << k)) r |= (uint8_t)(0x80 >> k);
+        rev8[b] = r;
     }
 }
 
@@ -50,13 +55,6 @@ static inline uint32_t spr_half(unsigned at) { return chr_line(at); }
 static inline unsigned spr_row_at(unsigned base, unsigned code, int r) {
     return base + code * 32 + (unsigned)(r < 8 ? r : r + 8);
 }
-// one pixel of a sprite, not flipped (code, its characters' base)
-static inline int spr_px(unsigned base, unsigned code, int px, int py) {
-    const unsigned at = spr_row_at(base, code, py) + (px < 8 ? 0 : 8);
-    const int b = px & 7;
-    return (jk.chr[at] >> b & 1) | (jk.chr[at + 0x800] >> b & 1) << 1 | (jk.chr[at + 0x1000] >> b & 1) << 2;
-}
-
 // ---- the collision registers (check_collision) -------------------------------------------------
 static uint8_t spage(void) { return (jk.video_mode & 0x04) ? 0x80 : 0x00; }
 static int get_sprite_xy(int which, uint8_t *sx, uint8_t *sy) {
@@ -67,12 +65,17 @@ static int get_sprite_xy(int which, uint8_t *sx, uint8_t *sy) {
 }
 static unsigned spr_base(int which) { return (jk.spr[spage() + which * 4 + 3] & 0x40) ? 0x1800 : 0; }
 
-// a pixel of sprite `which` drawn at (ox, oy) with the given flips, at (x, y): 0 for clear
-static int spr_at(int which, int ox, int oy, int flipx, int flipy, int x, int y) {
-    const int i = x - ox, j = y - oy;
-    if (i < 0 || i > 15 || j < 0 || j > 15) return 0;
+// The collisions a row at a time: a row's pixels that aren't clear as a
+// mask, bit i for the i-th pixel from the left, sprites and layers alike.
+// The same pixels as MAME's tests a pixel at a time (test/jk compares the
+// registers every frame).
+static inline unsigned opaque(unsigned at) { return jk.chr[at] | jk.chr[at + 0x800] | jk.chr[at + 0x1000]; }
+// sprite `which`'s row j (0-15, from its top as drawn) with the given flips
+static inline unsigned spr_row_mask(int which, int flipx, int flipy, int j) {
     const uint8_t *s = jk.spr + spage() + which * 4;
-    return spr_px(spr_base(which), s[3] & 0x3f, flipx ? 15 - i : i, flipy ? 15 - j : j);
+    const unsigned at = spr_row_at(spr_base(which), s[3] & 0x3f, flipy ? 15 - j : j);
+    const unsigned l = opaque(at), r = opaque(at + 8);
+    return flipx ? (unsigned)rev8[r] | (unsigned)rev8[l] << 8 : l | r << 8;
 }
 
 static int sprite_sprite_bits(int sx1, int sy1, int which1, int sx2, int sy2, int which2) {
@@ -95,24 +98,30 @@ static int sprite_sprite_bits(int sx1, int sy1, int which1, int sx2, int sy2, in
         sy2 = 0;
         miny = sy1;
     }
+    if (minx > 15 || miny > 15) return 0;  // (apart across the edge: MAME's loops run no rounds)
     const uint8_t *s1 = jk.spr + spage() + which1 * 4, *s2 = jk.spr + spage() + which2 * 4;
-    for (int y = miny; y < 16; y++)
-        for (int x = minx; x < 16; x++)
-            if (spr_at(which1, sx1, sy1, s1[2] & 1, s1[2] & 2, x, y) && spr_at(which2, sx2, sy2, s2[2] & 1, s2[2] & 2, x, y))
-                return 1;
+    const unsigned window = (0xffffu >> minx) << minx;     // x from minx to 15
+    for (int y = miny; y < 16; y++) {
+        const unsigned m1 = spr_row_mask(which1, s1[2] & 1, s1[2] & 2, y - sy1) << sx1;
+        const unsigned m2 = spr_row_mask(which2, s2[2] & 1, s2[2] & 2, y - sy2) << sx2;
+        if (m1 & m2 & window) return 1;
+    }
     return 0;
 }
 
-// a layer's pixel on the screen (bitmap coordinates, any line): its pen or JKVID_CLEAR
-static JKV_HOT int layer_px(const jkvid_prep_t *p, int l, int x, int y) {
-    const int lx = (x - p->sx[l]) & 255;
-    const int ly = (y - p->sy[l][lx >> 3]) & 255;
-    const int ux = p->fx ? 255 - lx : lx, uy = p->fy ? 255 - ly : ly;
-    const unsigned code = p->vram[l][(uy >> 3) * 32 + (ux >> 3)];
-    const unsigned at = p->lbase[l] + code * 8 + (unsigned)(uy & 7);
-    const int b = ux & 7;
-    const int px = (jk.chr[at] >> b & 1) | (jk.chr[at + 0x800] >> b & 1) << 1 | (jk.chr[at + 0x1000] >> b & 1) << 2;
-    return px ? p->lcolor[l] + px : JKVID_CLEAR;
+// layer l's row y (bitmap coordinates), the 16 pixels from x0 on
+static JKV_HOT unsigned layer_row_mask(const jkvid_prep_t *p, int l, int x0, int y) {
+    const int lx0 = (x0 - p->sx[l]) & 255;
+    uint32_t w = 0;
+    for (int t = 0; t < 3; t++) {
+        const int c = ((lx0 >> 3) + t) & 31;            // the column (in the scrolled layer)
+        const int ly = (y - p->sy[l][c]) & 255;
+        const int uy = p->fy ? 255 - ly : ly, ucol = p->fx ? 31 - c : c;
+        const unsigned code = p->vram[l][(uy >> 3) * 32 + ucol];
+        const unsigned ob = opaque(p->lbase[l] + code * 8 + (unsigned)(uy & 7));
+        w |= (uint32_t)(p->fx ? rev8[ob] : ob) << (8 * t);
+    }
+    return (unsigned)(w >> (lx0 & 7)) & 0xffff;
 }
 
 static void snap_regs(jkvid_regs_t *r) {
@@ -168,15 +177,14 @@ void jkvid_vblank(void) {
         const int maxx = minx + 15 > 255 ? 256 : minx + 16, maxy = miny + 15 > 255 ? 256 : miny + 16;
         const uint8_t *s = jk.spr + spage() + which * 4;
         const int flipx = (s[2] & 1) ^ p.fx, flipy = ((s[2] & 2) >> 1) ^ p.fy;
-        const unsigned base = spr_base(which), code = s[3] & 0x3f;
+        const unsigned cols = (unsigned)(maxx - minx) >= 16 ? 0xffffu : (1u << (maxx - minx)) - 1;
         int result = 0;
-        for (int y = miny; y < maxy; y++)
-            for (int x = minx; x < maxx; x++) {
-                const int i = x - minx, j = y - miny;
-                if (!spr_px(base, code, flipx ? 15 - i : i, flipy ? 15 - j : j)) continue;
-                for (int l = 0; l < 3; l++)
-                    if ((en >> l & 1) && !(result >> l & 1) && layer_px(&p, l, x, y) != JKVID_CLEAR) result |= 1 << l;
-            }
+        for (int y = miny; y < maxy && result != en; y++) {
+            const unsigned m = spr_row_mask(which, flipx, flipy, y - miny) & cols;
+            if (!m) continue;
+            for (int l = 0; l < 3; l++)
+                if ((en >> l & 1) && !(result >> l & 1) && (m & layer_row_mask(&p, l, minx, y))) result |= 1 << l;
+        }
         jk.coll[3] |= (uint8_t)result;
     }
 }
@@ -323,13 +331,18 @@ static JKV_HOT void up_layer(const jkvid_prep_t *p, int l, int Y, const uint8_t 
     const int sx = p->sx[l];
     for (int t = 0; t < 32; t++) {
         const int uy = (Y + 16 + p->sy[l][31 - t]) & 255;
-        uint32_t v = chr_line(base + vram[(uy >> 3) * 32 + t] * 8u + (unsigned)(uy & 7));
-        if (!v) continue;
+        const unsigned at = base + vram[(uy >> 3) * 32 + t] * 8u + (unsigned)(uy & 7);
+        const unsigned c0 = jk.chr[at], c1 = jk.chr[at + 0x800], c2 = jk.chr[at + 0x1000];
+        if (!(c0 | c1 | c2)) continue;  // all clear
+        uint32_t v = spread[c0] | spread[c1] << 1 | spread[c2] << 2;
         const int x0 = (8 * t - sx) & 255;
         if (x0 <= 248) {
             uint8_t *o = out + x0;
-            for (int i = 0; i < 8; i++, v >>= 4)
-                if (v & 15) o[i] = lut[v & 15];
+            if ((c0 | c1 | c2) == 0xff)  // none clear: no tests
+                for (int i = 0; i < 8; i++, v >>= 4) o[i] = lut[v & 15];
+            else
+                for (int i = 0; i < 8; i++, v >>= 4)
+                    if (v & 15) o[i] = lut[v & 15];
         } else {
             for (int i = 0; i < 8; i++, v >>= 4)
                 if (v & 15) out[(x0 + i) & 255] = lut[v & 15];

@@ -204,13 +204,53 @@ b2b_fails() {
 # Each run fails on any rule the models see (test/host/host.c). After a
 # run's folder, add what your plugin's log must show, as grep -E patterns:
 # its note ('note "Saved"'), PSG bytes ('psg 9F'), MIDI ('midi 90 3C').
+#
+# Jungle King: built with the kit's libraries it uses (as CMakeLists.txt
+# has them), from a card image tools/mkcard.sh makes. The ROMs are yours:
+# JK_ROMS=<your MAME junglek.zip> plays the game (the zip goes only onto
+# the card image, in $out); without it, only the card without them runs.
+# (The board against MAME, frame by frame: test/jk/compare.sh. The cart's
+# time for each list: test/bench.c on tools/armcount.)
+jk() {
+    jkname=$1; shift
+    run "$jkname" "$kit/src" --src '../lib/ay8910/ay8910.c' --src '../lib/arcade/arclist.c' \
+        --src '../lib/arcade/arcdac.c' --src '../lib/arcade/arcscreen.c' --src '../lib/arcade/arcroms.c' \
+        --src '../lib/scalen/scalen.c' --src '../lib/scalen/scfit.c' \
+        --define Z80_NO_TRACE --define Z80_COMPACT=1 "$@"
+}
+# jkcard NAME [ZIP]: $out/jk-NAME.cdr, the card's folders (and the zip in /JUNGLEK)
+jkcard() (
+    t=$out/jk-tree-$1
+    rm -rf "$t" "$out/jk-$1.cdr"
+    mkdir -p "$t/JUNGLEK" "$t/PLUGINS/ARCADE"
+    [ -z "${2:-}" ] || cp "$2" "$t/JUNGLEK/junglek.zip"
+    "$kit/tools/mkcard.sh" "$t" "$out/jk-$1.cdr" fat32 >"$out/jk-$1.log" 2>&1 ||
+        { echo "jkcard: tools/mkcard.sh failed ($out/jk-$1.log)"; exit 1; }
+)
+if wanted junglek-noroms; then
+    jkcard empty || status=1
+    PC_CARD=$out/jk-empty.cdr PC_END=3000 \
+        jk junglek-noroms 'note "JK: 21 ROMs missing: kn21-1.bin' 'back to the menu'
+fi
 if wanted junglek; then
-    PC_END=3000 PC_SCRIPT="500:joy=up+fire 900:joy= 1200:key=5 1500:key= 2000:joy=fire2 2300:joy=" \
-        run junglek "$kit/src" 'back to the menu'
+    # a coin, 1 player, then right and a jump
+    if [ -z "${JK_ROMS:-}" ]; then echo "junglek: not run (JK_ROMS isn't set: your MAME junglek.zip)"
+    else
+        jkcard roms "$JK_ROMS" || status=1
+        PC_CARD=$out/jk-roms.cdr PC_END=16000 \
+            PC_SCRIPT="6000:key=* 6150:key= 7000:key=1 7150:key= 10000:joy=right 10600:joy=right+fire 10800:joy= 15800:snap=play" \
+            jk junglek 'note "JK [0-9]+/s 0 late' 'back to the menu'
+    fi
 fi
 if wanted junglek-usb; then
-    PC_END=4000 PC_SCRIPT="2000:pad=south+l 2100:lstick=1500,-900 2200:rstick=-2048,2047 2400:pad=east+up 3800:snap=usb" \
-        run junglek-usb "$kit/src" 'usb: the port is a host' 'back to the menu'
+    # the same from a USB pad: - for the coin, + to start, the d-pad and a face button
+    if [ -z "${JK_ROMS:-}" ]; then echo "junglek-usb: not run (JK_ROMS isn't set: your MAME junglek.zip)"
+    else
+        jkcard roms "$JK_ROMS" || status=1
+        PC_CARD=$out/jk-roms.cdr PC_END=16000 \
+            PC_SCRIPT="2000:pad= 6000:pad=minus 6150:pad= 7000:pad=plus 7150:pad= 10000:pad=right 10600:pad=right+south 10800:pad= 15800:snap=usb" \
+            jk junglek-usb 'usb: the port is a host' 'note "JK [0-9]+/s 0 late' 'back to the menu'
+    fi
 fi
 # ---- the examples ----
 # (left out with examples/: tools/new-plugin.py --examples keeps them)

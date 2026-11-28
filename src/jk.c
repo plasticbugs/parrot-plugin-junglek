@@ -49,12 +49,38 @@ static const struct {
 #define Z80_WR(cpu, a, d) jk_bus[cpu].wr(a, d)
 // (no I/O map on either CPU: MAME reads 0 from an unmapped port)
 #define Z80_IRQ_VECTOR(cpu) ((uint8_t)sched_irq_ack((cpu) ? IN_SND_IRQ : IN_MAIN_IRQ))
-// Before each instruction: the Mac's trace, and the idle loops skipped.
-// (PC and Z.service_attention are lib/z80's own, as z80.c has them where
-// this expands: the instruction's address, and whether an interrupt, a
-// HALT or an EI's delay wants the core's attention.)
-static void jk_hook(int cpu, uint16_t pc, unsigned attention);
-#define Z80_TRACE(cpu) jk_hook(cpu, PC, Z.service_attention)
+// Before each instruction: the Mac's trace, and the idle loops skipped
+// (below). PC and Z.service_attention are lib/z80's own, as z80.c has
+// them where this expands: the instruction's address, and whether an
+// interrupt, a HALT or an EI's delay wants the core's attention. Every
+// instruction pays only the test of its address against the loop's top.
+#ifndef JK_NO_IDLE
+static const struct {
+    uint16_t top;                       // the loop's first instruction
+    uint8_t cycles, r;                  // a round's cycles, and R's count over it
+    uint8_t by_a;                       // 1: A counts the rounds down (DEC A / JR NZ)
+} idle_loop[2][2] = {
+    {{0x0d14, 24, 4, 0}, {0x0d14, 24, 4, 0}},   // main: waiting for the VBLANK (the one loop, twice)
+    {{0x00bf, 91, 8, 0}, {0x01a4, 16, 2, 1}},   // sound: waiting for a command; the 1-bit sample's wait
+};
+static void jk_idle_top(int cpu, uint16_t pc, unsigned attention);
+#define JK_IDLE(cpu, pc, attention)                                                                     \
+    do {                                                                                                \
+        if (__builtin_expect((pc) == idle_loop[cpu][0].top || (pc) == idle_loop[cpu][1].top, 0))         \
+            jk_idle_top(cpu, pc, attention);                                                            \
+    } while (0)
+#else
+#define JK_IDLE(cpu, pc, attention) ((void)0)
+#endif
+#ifndef Z80_NO_TRACE
+#define Z80_TRACE(cpu)                                \
+    do {                                              \
+        if (jk_trace_hook) jk_trace_hook(cpu);        \
+        JK_IDLE(cpu, PC, Z.service_attention);        \
+    } while (0)
+#elif !defined(JK_NO_IDLE)
+#define Z80_TRACE(cpu) JK_IDLE(cpu, PC, Z.service_attention)
+#endif
 #include "z80/z80.c"
 
 #define SCHED_CPUS D_N
@@ -71,61 +97,60 @@ static void jk_hook(int cpu, uint16_t pc, unsigned attention);
 #endif
 
 // ---- the idle loops ------------------------------------------------------------------------
-// Both CPUs spend most of their time in a loop that waits for an
-// interrupt: the main CPU's at 0d14 (NOP NOP NOP JR 0d14: 24 cycles, R
-// up 4), the sound CPU's at 00bf (the DAC to its middle, then (4013)
-// until the NMI or IRQ puts a command there: 91 cycles, R up 8). Within a
-// timeslice nothing can break in: an interrupt comes only with a line
-// that changes between slices, and the core sees it then (its service
-// attention). So once a loop has gone round once with nothing else in
-// between (an interrupt handler can change what the loop reads, as the
-// sound CPU's IRQ puts a command in (4013)), every round after it is the
-// same, and the whole rounds that fit in the slice's cycles are taken at
-// once: the cycles eaten and R moved on, everything else as the rounds
-// leave it. MAME's results are the same, cycle for cycle (test/jk); only
-// the sound CPU's writes to the AYs in those rounds, which change
-// nothing, aren't made.
-#ifndef JK_NO_IDLE
-static const struct {
-    uint16_t top, last;                 // the loop's first instruction and its last (the jump back)
-    uint8_t cycles, r;
-} idle_loop[2] = {{0x0d14, 0x0d17, 24, 4}, {0x00bf, 0x00d2, 91, 8}};
-static uint16_t prev_pc[2];
-static uint8_t clean[2];                // since the loop's top, only the loop's instructions
-#endif
+// Both CPUs spend much of their time in loops that wait: the main CPU's
+// at 0d14 for the VBLANK (NOP NOP NOP JR 0d14: 24 cycles, R up 4), the
+// sound CPU's at 00bf for a command (the DAC to its middle, then (4013)
+// until the NMI or IRQ puts one there: 91 cycles, R up 8), and its 1-bit
+// sample player's wait between bits at 01a4 (LD A,8 then DEC A / JR NZ:
+// 16 cycles a round, R up 2; 36% of the sound CPU's time while the sample
+// plays). Within a timeslice nothing can break in: an interrupt comes
+// only with a line that changes between slices, and the core sees it then
+// (its service attention), and only this CPU writes its RAM. So once a
+// loop has gone round once by itself, the rounds after it in the slice are
+// the same, and the whole rounds that fit in the slice's cycles are taken
+// at once: the cycles eaten and R moved on (and A counted down), the rest
+// as the rounds leave it. The DEC A loop's last round (A from 1) is always
+// run, so its flags and its JR not taken are the core's own. "By itself":
+// exactly a round's cycles since the CPU was last at the top. Any other
+// way back takes longer (out of the sound CPU's loop and back is 115
+// cycles, a sample bit 205, and an interrupt adds at least its
+// acknowledge's 11), and the main CPU's loop reads nothing at all. MAME's
+// results are the same, cycle for cycle (test/jk); only the sound CPU's
+// writes to the AYs in the command loop's rounds, which change nothing,
+// aren't made.
 uint32_t jk_idle_skips[2];
-
-static JK_HOT void jk_hook(int cpu, uint16_t pc, unsigned attention) {
-#ifndef Z80_NO_TRACE
-    if (jk_trace_hook) jk_trace_hook(cpu);
-#endif
+uint64_t jk_idle_cycles[2];             // the cycles the skips took
 #ifndef JK_NO_IDLE
-    const uint16_t was = prev_pc[cpu];
-    prev_pc[cpu] = pc;
-    if (pc < idle_loop[cpu].top || pc > idle_loop[cpu].last) {
-        clean[cpu] = 0;
-        return;
-    }
-    if (pc != idle_loop[cpu].top) return;
-    const int round = clean[cpu] && was == idle_loop[cpu].last;   // a whole round, from the top
-    clean[cpu] = 1;
-    if (!round || attention) return;
+static uint64_t top_at[2][2];           // each CPU's total cycles when it was last at each loop's top
+
+static JK_HOT __attribute__((noinline)) void jk_idle_top(int cpu, uint16_t pc, unsigned attention) {
+    const int w = pc == idle_loop[cpu][0].top ? 0 : 1;
+    const uint64_t now = z80_total(cpu), was = top_at[cpu][w];
+    top_at[cpu][w] = now;
+    const int period = idle_loop[cpu][w].cycles;
+    if (now - was != (uint64_t)period || attention) return;
 #ifdef JK_IDLE_MASK
     if (!(JK_IDLE_MASK >> cpu & 1)) return;
 #endif
-    const int period = idle_loop[cpu].cycles, left = z80_icount(cpu);
+    const int left = z80_icount(cpu);
     if (left <= period) return;
-    const int k = (left - 1) / period;  // (at least a cycle left: the slice ends where it would have)
-    z80_adjust_icount(cpu, -k * period);
+    int k = (left - 1) / period;        // (at least a cycle left: the slice ends where it would have)
     z80_regs_t r;
     z80_regs(cpu, &r);
-    r.r = (uint8_t)((r.r & 0x80) | ((r.r + k * idle_loop[cpu].r) & 0x7f));
+    if (idle_loop[cpu][w].by_a) {
+        const int a = r.af >> 8;
+        if (a < 2) return;
+        if (k > a - 1) k = a - 1;
+        r.af = (uint16_t)((a - k) << 8 | (r.af & 0xff));
+    }
+    z80_adjust_icount(cpu, -k * period);
+    jk_idle_cycles[cpu] += (uint64_t)k * (uint64_t)period;
+    top_at[cpu][w] = z80_total(cpu);
+    r.r = (uint8_t)((r.r & 0x80) | ((r.r + k * idle_loop[cpu][w].r) & 0x7f));
     z80_set_regs(cpu, &r);
     jk_idle_skips[cpu]++;
-#else
-    (void)cpu, (void)pc, (void)attention;
-#endif
 }
+#endif
 
 // ---- the screen's times (MAME's set_raw(6 MHz, 384, 0, 256, 264, 16, 240)) ------------------
 // frame_period = HZ_TO_ATTOSECONDS(6000000) * 384 * 264, scantime = it / 264
@@ -144,8 +169,10 @@ static JK_HOT void ay_update(int i) {
     const uint64_t t = sched_ticks(sched_now(), JK_AY_RATE) + 1;
     if (t > jk.ay_made[i]) jk.ay_made[i] = t;
 }
+uint32_t jk_ay_writes;                  // (the bench's numbers)
 static JK_HOT void ay_data_w(int i, uint8_t v) {
     ay8910_t *c = &jk.ay[i];
+    jk_ay_writes++;
     if (c->active && (c->latch == 13 || c->regs[c->latch] != v)) ay_update(i);
     ay8910_data_w(c, jk.ay_made[i], v);
 }
