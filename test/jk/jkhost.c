@@ -15,6 +15,7 @@
 
 #include "jk.h"
 #include "jkroms.h"
+#include "jksnd.h"
 #include "jkvid.h"
 #include "mame_compare.h"
 #include "sched/sched.h"
@@ -127,6 +128,12 @@ int main(int argc, char **argv) {
     }
 
     jk_init(main_rom, snd_rom, gfx, prom);
+    // the sound, as the cart makes it before its high-pass: OUT/model.f32
+    // at the cart's rate (jksnd_rate), for tools/samplecmp.py
+    snprintf(path, sizeof path, "%s/model.f32", out);
+    FILE *wav = getenv("JK_SOUND") ? fopen(path, "wb") : NULL;
+    jksnd_init(1.0f);
+    uint64_t made = 0;
     jk_vblank_hook = vblank;
     jk_tap_hook = tap;
     const char *tr = getenv("JK_TRACE");
@@ -141,6 +148,16 @@ int main(int argc, char **argv) {
     for (uint32_t n = 1; n <= frames; n++) {
         jk_run_frame(n);
         frames_done = n;
+        if (wav) {                      // the samples whose time has passed, less 1 ms
+            const double now = (double)jk_ay_clock() / JK_AY_HZ - 0.001;
+            while ((double)(made + 100) / jksnd_rate() < now) {
+                float f[100];
+                jksnd_raw(f, 100);
+                fwrite(f, sizeof f[0], 100, wav);
+                made += 100;
+            }
+        } else
+            jk.ev_tail = jk.ev_head;
         if (pix && n % pixevery == 0) write_pix(pix, n);
         for (int i = 0; i < script.n; i++)
             if (script.ev[i].frame == n) input(script.ev[i].name, script.ev[i].value);
@@ -181,6 +198,10 @@ int main(int argc, char **argv) {
     fclose(dump);
     if (pix) fclose(pix);
     fclose(taps);
+    if (wav) {
+        fclose(wav);
+        fprintf(stderr, "jkhost: %llu samples at %.3f a second\n", (unsigned long long)made, jksnd_rate());
+    }
     fprintf(stderr, "jkhost: %u frames, watchdog %u\n", frames, jk.watchdog_fired);
     return 0;
 }

@@ -45,7 +45,7 @@ typedef struct {
     uint32_t t;                         // in the AYs' clock, 1.5 MHz, from power on (low 32 bits)
     uint8_t kind, value;
 } jk_ev_t;
-#define JK_EVQ 2048                     // a power of 2
+#define JK_EVQ 1024                     // a power of 2 (the busiest frame of a game had 201)
 
 typedef struct {
     // ---- the ROMs (the board's own copies: pointers to the plugin's)

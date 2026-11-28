@@ -19,11 +19,13 @@ name=${3:-attract}
 out=$TMPDIR/jk-compare/$name
 mkdir -p "$out/mame" "$out/model"
 cc -std=c11 -O2 -Wall -Wextra -DJK_TAPS -I"$repo/src" -I"$repo/lib" -I"$repo/tools/mame-compare" \
-    "$here/jkhost.c" "$repo/src/jk.c" "$repo/src/jkvid.c" "$repo/lib/ay8910/ay8910.c" -o "$out/jkhost" -lm
+    "$here/jkhost.c" "$repo/src/jk.c" "$repo/src/jkvid.c" "$repo/src/jksnd.c" "$repo/lib/ay8910/ay8910.c" -o "$out/jkhost" -lm
 if [ ! -f "$out/mame/mame.dump" ] || [ "${JK_REDUMP:-}" ]; then
     sh "$repo/tools/mame-compare/mame-dump.sh" "$here/junglek.desc" "$out/mame" -roms "$JK_ROMS" \
-        -frames "$frames" -pixevery 60 ${script:+-script "$script"}
+        -frames "$frames" -pixevery 60 ${script:+-script "$script"} -wav "$out/mame/mame.wav"
 fi
-"$out/jkhost" "$JK_ROMS" "$out/model" "$frames" 60 $script
+JK_SOUND=1 "$out/jkhost" "$JK_ROMS" "$out/model" "$frames" 60 $script
 python3 "$repo/tools/mame-compare/compare.py" "$here/junglek.desc" "$out/mame/mame.dump" "$out/model/model.dump" \
     "$out/mame/mame.pix" "$out/model/model.pix" --taps "$out/mame/mame.taps" "$out/model/model.taps" ${JK_COMPARE_OPTS:-}
+# the sound: the cart's samples (before the high-pass) against MAME's
+python3 "$repo/tools/samplecmp.py" "$out/mame/mame.wav" "$out/model/model.f32@$(python3 -c 'print(100*3579545/60359)')" ${JK_SAMPLECMP_OPTS:-}
