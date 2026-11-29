@@ -35,7 +35,7 @@ After RESET, the menu shows the plugin's note, like `JK 12/s 0 late 14.2ms`: pic
 - TinyUSB, by Ha Thach and contributors, MIT: <https://github.com/hathach/tinyusb>
 - Raspberry Pi Pico SDK, BSD 3-Clause: <https://github.com/raspberrypi/pico-sdk>
 
-Jungle King is Taito's. The plugin has none of its ROMs and reads yours from the card.
+Jungle King is a trademark of its owner. This plugin isn't made or approved by them. It has none of the game's ROMs and reads yours from the card.
 
 Source: <https://github.com/plasticbugs/parrot-plugin-junglek>
 
