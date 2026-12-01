@@ -33,6 +33,7 @@ After RESET, the menu shows the plugin's note, like `JK 12/s 0 late 14.2ms`: pic
 - MAME 0.288's scheduler, by Aaron Giles, BSD 3-Clause, as the kit's lib/sched: <https://github.com/mamedev/mame>
 - Parrot Cart plugin template and SDK, by the Parrot Cart contributors, MIT: <https://github.com/plasticbugs/parrot-plugin-template>
 - TinyUSB, by Ha Thach and contributors, MIT: <https://github.com/hathach/tinyusb>
+- OGX-Mini's Xbox pad drivers, by wiredOpposite, OpenStickCommunity, Jason Skuby and Ryan Wendland, MIT: <https://github.com/wiredopposite/OGX-Mini>
 - Raspberry Pi Pico SDK, BSD 3-Clause: <https://github.com/raspberrypi/pico-sdk>
 
 Jungle King is a trademark of its owner. This plugin isn't made or approved by them. It has none of the game's ROMs and reads yours from the card.
