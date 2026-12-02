@@ -36,7 +36,8 @@ set_source_files_properties(src/jk.c PROPERTIES COMPILE_OPTIONS "-O3;-fno-data-s
 target_compile_definitions(jungle_king PRIVATE Z80_NO_TRACE Z80_COMPACT=1)
 # The settings page (lib/dips) writes only into a junglek.dip that's there,
 # which the menu makes from firmware 1.14 (USES dips below): the plugin has
-# too little RAM left for the file system's fs_create() (about 7.7 KB)
+# too little RAM left for the file system's fs_create() and the writing it
+# brings (lib/dips/dipscard.h: 14 to 20 KB in the plugins measured)
 target_compile_definitions(jungle_king PRIVATE DIPS_NO_CREATE)
 parrotcart_frames(jungle_king BACK_TO_BACK)   # lists with samples, back to back (lib/arcade)
 

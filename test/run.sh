@@ -325,7 +325,12 @@ fi
 # again with the page left shut: 5 lives from the start. (c) A card with no
 # file, the page never opened: none made, and 3 lives. (e) A card with no
 # file, lives set to 5: the page says the change isn't saved, the game
-# starts again with them, and no file is made.
+# starts again with them, and no file is made. (f) In a game, the page
+# opened and closed with nothing changed, once with 3 and once with fire
+# (a jump): the page stays up while fire is held and closes when it's let
+# go, so the game never sees it, and the two runs' lists are the same
+# bytes. A third run presses fire just after the page has closed: the
+# player jumps for the vine, so a jump would show.
 jk_dips() {     # NAME CARD END SCRIPT, then the log's patterns
     jdname=$1; jdcard=$2; jdend=$3; jdscript=$4; shift 4
     PC_CARD=$jdcard PC_NEED0=/ARCADE/junglek.zip PC_END=$jdend PC_SCRIPT=$jdscript \
@@ -419,6 +424,26 @@ if wanted junglek-dips; then
         if [ "$dip" = none ]; then echo "  macOS: no junglek.dip made (DIPS_NO_CREATE)"
         else echo "  FAIL: junglek.dip was made: $dip"; status=1; fi
         jk_fsck "$out/jk-notsaved.cdr"
+        # (f) the page opened at 11000 in a game, closed with 3 or with fire
+        # (pressed at 11300, let go at 11600)
+        in_game="6000:key=* 6150:key= 7000:key=1 7150:key= 11000:key=3 11100:key= 11200:snap=page"
+        after="12000:snap=after 12600:snap=later"
+        jk_dips junglek-dips-close3 "$out/jk-nodips.cdr" 13000 "$in_game 11300:key=3 11500:snap=closing 11600:key= $after" \
+            'note "JK [0-9]+/s 0 late'
+        jk_dips junglek-dips-closefire "$out/jk-nodips.cdr" 13000 "$in_game 11300:joy=fire 11500:snap=closing 11600:joy= $after" \
+            'note "JK [0-9]+/s 0 late'
+        jk_dips junglek-dips-firejump "$out/jk-nodips.cdr" 13000 "$in_game 11300:key=3 11600:key= 11650:joy=fire 11950:joy= $after" \
+            'note "JK [0-9]+/s 0 late'
+        c3=$out/junglek-dips-close3 cf=$out/junglek-dips-closefire
+        if cmp -s "$cf/page.png" "$cf/closing.png"; then echo "  the page stays up while fire is held"
+        else echo "  FAIL: the page didn't stay up while fire was held"; status=1; fi
+        if cmp -s "$c3/lists.bin" "$cf/lists.bin"; then echo "  closed with fire: the same lists as closed with 3 (no jump)"
+        else echo "  FAIL: closing with fire gave other lists than closing with 3"; status=1; fi
+        if cmp -s "$c3/later.png" "$out/junglek-dips-firejump/later.png"; then echo "  FAIL: fire just after the page closed made no jump"; status=1
+        else echo "  fire just after the page closed: a jump (the picture differs)"; fi
+        dip=$(jk_dip_bytes "$out/jk-nodips.cdr")
+        if [ "$dip" = none ]; then echo "  macOS: still no junglek.dip (nothing changed)"
+        else echo "  FAIL: junglek.dip was made: $dip"; status=1; fi
     fi
 fi
 # ---- the examples ----

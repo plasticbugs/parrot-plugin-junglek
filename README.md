@@ -64,7 +64,7 @@ The tests need your `junglek.zip` and never copy it into the repository.
 - `JK_ROMS=junglek.zip test/run.sh junglek junglek-usb junglek-noroms`: the plugin on the kit's model of the console, played from the keypad and from a USB pad, then replayed through the real kernel in MAME. `MAME_ROMPATH` is a folder with the ColecoVision BIOS.
 - `JUNGLEK_ZIP=junglek.zip test/run.sh junglek-need junglek-wrong`: the set where the menu found it, in a folder of its own, and a zip that isn't Jungle King's set. `junglek-wrong` needs no ROMs.
 - `JK_DSW="2f 01 fe" test/jk/compare.sh 3600 test/jk/game.script`: the same with the DIP switches set (DSW1, DSW2 and DSW3 in hex, here 5 lives, 1 coin for 2 credits and an extra life at 10000), MAME given them through a cfg file.
-- `JUNGLEK_ZIP=junglek.zip test/run.sh junglek-dips`: the settings page on the console's model. 5 lives set and kept in the `junglek.dip` the menu makes, the game started again with them, the same card again with the page left shut, a card whose page was never opened, and a card with no file, where the page says the change isn't saved.
+- `JUNGLEK_ZIP=junglek.zip test/run.sh junglek-dips`: the settings page on the console's model. 5 lives set and kept in the `junglek.dip` the menu makes, the game started again with them, the same card again with the page left shut, a card whose page was never opened, a card with no file, where the page says the change isn't saved, and the page closed with fire in a game without the player jumping.
 - `test/bench.c`: each list's time on the cart's CPU with `tools/armcount`. The top of the file says how to run it.
 
 `docs/testing.md` covers the model of the console, and `docs/simulator.md` covers playing it on the Mac with `sim/run.sh src`.
