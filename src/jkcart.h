@@ -59,6 +59,10 @@ int jkcart_start(const uint8_t *main_rom, const uint8_t *snd_rom, const uint8_t 
 // one list into out (CVF_LIST_MAX of room), with the inputs as they are now
 // (jk.in0 and jk.in2): its length
 size_t jkcart_list(uint8_t *out);
+// the whole picture again, from the next list on: something else (the
+// settings page) was drawn over it, so the picture being drawn, or the last
+// one, starts again from its first band and every band is sent
+void jkcart_redraw(void);
 // the bands drawn so far, and those of them that changed (the bench's numbers)
 extern uint32_t jkcart_bands, jkcart_changed;
 

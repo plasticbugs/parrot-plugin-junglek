@@ -315,6 +315,112 @@ if wanted junglek-need; then
             jk junglek-need 'note "JK [0-9]+/s'
     fi
 fi
+# With JUNGLEK_ZIP (or JK_ROMS): the settings page (keypad 3, lib/dips).
+# The plugin is built with DIPS_NO_CREATE (CMakeLists.txt): it writes only
+# into a junglek.dip that's there, as firmware 1.14's menu makes it, 16
+# zero bytes. (a) That file, read as MAME's defaults: lives set from 3 to 5
+# on the page, closed with 3; the file has them, fsck is clean, the board
+# started again (the card mounted again for the save, its file system
+# being in the picture's buffers), and a game shows them. (b) The same card
+# again with the page left shut: 5 lives from the start. (c) A card with no
+# file, the page never opened: none made, and 3 lives. (e) A card with no
+# file, lives set to 5: the page says the change isn't saved, the game
+# starts again with them, and no file is made.
+jk_dips() {     # NAME CARD END SCRIPT, then the log's patterns
+    jdname=$1; jdcard=$2; jdend=$3; jdscript=$4; shift 4
+    PC_CARD=$jdcard PC_NEED0=/ARCADE/junglek.zip PC_END=$jdend PC_SCRIPT=$jdscript \
+        jk "$jdname" --src '../lib/dips/dips.c' --src '../lib/dips/dipscard.c' --define DIPS_NO_CREATE "$@"
+}
+jk_dip_bytes() {   # IMAGE: junglek.dip's bytes, or "none"
+    mnt=$out/mnt-junglek; mkdir -p "$mnt"
+    hdiutil attach -quiet -readonly -nobrowse -mountpoint "$mnt" "$1"
+    if [ -e "$mnt/ARCADE/junglek.dip" ]; then od -An -tx1 "$mnt/ARCADE/junglek.dip" | tr -d ' \n'; else echo none; fi
+    detach "$mnt"
+}
+# the lives waiting in a screenshot: the white figures at the bottom left
+# (from line 184, x 0-95), side by side with no gap, so counted by their
+# heads, the runs of white on line 184
+jk_lives() {    # NAME WANT
+    n=$(python3 -I -c 'import struct, sys, zlib
+d = open(sys.argv[1], "rb").read()
+pos, idat = 8, b""
+while pos < len(d):
+    n, t = struct.unpack(">I4s", d[pos:pos + 8])
+    if t == b"IHDR": w = struct.unpack(">I", d[pos + 8:pos + 12])[0]
+    if t == b"IDAT": idat += d[pos + 8:pos + 8 + n]
+    pos += 12 + n
+raw = zlib.decompress(idat)                 # (host.c writes every line unfiltered, a colour a byte)
+head = [raw[184 * (w + 1) + 1 + x] == 15 for x in range(96)]
+print(sum(1 for x in range(96) if head[x] and (x == 0 or not head[x - 1])))' "$out/$1/lives.png") || n="?"
+    if [ "$n" = "$2" ]; then echo "  $1: a game shows $n lives waiting"; else echo "  FAIL: $1: $n lives waiting, not $2"; status=1; fi
+}
+# the page's line 19 lit or not (NOT SAVED: GET FIRMWARE 1.14): any pixel not black
+jk_row19() {    # PNG
+    python3 -I -c 'import struct, sys, zlib
+d = open(sys.argv[1], "rb").read()
+pos, idat = 8, b""
+while pos < len(d):
+    n, t = struct.unpack(">I4s", d[pos:pos + 8])
+    if t == b"IHDR": w = struct.unpack(">I", d[pos + 8:pos + 12])[0]
+    if t == b"IDAT": idat += d[pos + 8:pos + 8 + n]
+    pos += 12 + n
+raw = zlib.decompress(idat)
+print(sum(1 for y in range(152, 160) for x in range(w) if raw[y * (w + 1) + 1 + x] > 1))' "$1"
+}
+jk_fsck() {     # IMAGE
+    dev=$(hdiutil attach -nomount -readonly "$1" | awk '$1 ~ /s[0-9]+$/ {d = $1} END {print d}')
+    if fsck_msdos -n "$dev" >"$1.fsck.log" 2>&1; then echo "  macOS: fsck clean"; else echo "  FAIL: fsck_msdos ($1.fsck.log)"; status=1; fi
+    detach "${dev%s*}"
+}
+if wanted junglek-dips; then
+    dips_zip=${JUNGLEK_ZIP:-${JK_ROMS:-}}
+    if [ -z "$dips_zip" ]; then echo "junglek-dips: not run (JUNGLEK_ZIP isn't set: your MAME junglek.zip)"
+    elif [ $have_hdiutil = 0 ]; then echo "junglek-dips: not run (it needs a Mac's hdiutil)"
+    else
+        t=$out/jk-tree-dips
+        rm -rf "$t"; mkdir -p "$t/ARCADE" "$t/PLUGINS/ARCADE"
+        cp "$dips_zip" "$t/ARCADE/junglek.zip"
+        "$kit/tools/mkcard.sh" "$t" "$out/jk-nodips.cdr" fat32 >/dev/null
+        cp "$out/jk-nodips.cdr" "$out/jk-notsaved.cdr"
+        head -c 16 /dev/zero > "$t/ARCADE/junglek.dip"
+        "$kit/tools/mkcard.sh" "$t" "$out/jk-dips.cdr" fat32 >/dev/null
+        # the page opened as the game runs its attract mode: down to LIVES,
+        # right twice (3 to 5), closed with 3; then a coin and a game
+        open_page="5000:key=3 5100:key= 5500:snap=page 5600:joy=down 5700:joy= 5800:joy=right 5900:joy=
+            6000:joy=right 6100:joy= 6500:snap=changed 6600:key=3 6700:key= 12000:key=* 12150:key=
+            13000:key=1 13150:key= 20000:snap=lives"
+        no_page="6000:key=* 6150:key= 7000:key=1 7150:key= 14000:snap=lives"
+        # (a)
+        jk_dips junglek-dips "$out/jk-dips.cdr" 21000 "$open_page" 'note "JK [0-9]+/s 0 late'
+        o=$out/junglek-dips
+        if grep -q 'settings not saved' "$o/log.txt"; then echo "  FAIL: the page's change wasn't saved"; status=1; fi
+        dip=$(jk_dip_bytes "$out/jk-dips.cdr")
+        case $dip in 4449505301032fff00000000000000*) echo "  macOS: /ARCADE/junglek.dip, the menu's, now has lives 5: $dip" ;;
+        *) echo "  FAIL: /ARCADE/junglek.dip is $dip"; status=1 ;; esac
+        jk_fsck "$out/jk-dips.cdr"
+        if [ "$(jk_row19 "$o/changed.png")" != 0 ]; then echo "  FAIL: the page says the change isn't saved"; status=1; fi
+        jk_lives junglek-dips 4
+        # (b)
+        jk_dips junglek-dips-kept "$out/jk-dips.cdr" 15000 "$no_page" 'note "JK [0-9]+/s 0 late'
+        jk_lives junglek-dips-kept 4
+        # (c)
+        jk_dips junglek-dips-none "$out/jk-nodips.cdr" 15000 "$no_page" 'note "JK [0-9]+/s 0 late'
+        jk_lives junglek-dips-none 2
+        dip=$(jk_dip_bytes "$out/jk-nodips.cdr")
+        if [ "$dip" = none ]; then echo "  macOS: no junglek.dip where the page was never opened"
+        else echo "  FAIL: a card whose page was never opened has junglek.dip: $dip"; status=1; fi
+        # (e)
+        jk_dips junglek-dips-notsaved "$out/jk-notsaved.cdr" 21000 "$open_page" 'note "JK: settings not saved"'
+        o=$out/junglek-dips-notsaved
+        if [ "$(jk_row19 "$o/changed.png")" -gt 0 ]; then echo "  the page: NOT SAVED: GET FIRMWARE 1.14 (line 19 lit)"
+        else echo "  FAIL: the page doesn't say the change isn't saved"; status=1; fi
+        jk_lives junglek-dips-notsaved 4
+        dip=$(jk_dip_bytes "$out/jk-notsaved.cdr")
+        if [ "$dip" = none ]; then echo "  macOS: no junglek.dip made (DIPS_NO_CREATE)"
+        else echo "  FAIL: junglek.dip was made: $dip"; status=1; fi
+        jk_fsck "$out/jk-notsaved.cdr"
+    fi
+fi
 # ---- the examples ----
 # (left out with examples/: tools/new-plugin.py --examples keeps them)
 

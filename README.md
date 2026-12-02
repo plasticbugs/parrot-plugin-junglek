@@ -9,15 +9,17 @@ Taito's Jungle King (1982) on the ColecoVision. The arcade board runs on the car
 - Keypad \* or #: put in a coin
 - Keypad 1: one player. 2: two players, taking turns on the same controller
 - A USB pad: the d-pad or left stick moves, any face button jumps, - puts in a coin and + starts
+- Keypad 3 (or a USB pad's Home button): the game's settings, its DIP switches. The stick picks one and changes it, fire or 3 goes back, and 0 puts back the factory's settings. A change starts the game again, and the high score starts over.
 - RESET, or both fire buttons and \* held for 2 seconds (Select and Start on a USB pad): back to the cart's menu
 
 ## What it needs
 
 - Copy `JUNGLEK.CVP` to `/PLUGINS/ARCADE` on the card.
 - Your MAME set "junglek" (MAME 0.288's set, 21 files) can go anywhere on the card, as `junglek.zip` or as its loose files. The cart looks for `/ARCADE/junglek.zip` first. If it isn't there, the cart asks you to pick it the first time and remembers where it is. For loose files, pick any one of them. The plugin checks each one and names the first that's missing or wrong. Cart firmware older than 1.11 looks only in `/ARCADE` and `/JUNGLEK`.
+- The settings are kept in `junglek.dip` next to the set. Cart firmware 1.14 or later makes that file. With older firmware a change lasts until the cart is switched off, and the settings page says so.
 - For a USB pad, you need a powered USB hub between it and the cart, because the cart can't power it.
 
-The game is set the way MAME sets it: 3 lives, 1 coin for 1 credit, no extra lives.
+Until you change them, the settings are MAME's: 3 lives, 1 coin for 1 credit, no extra lives and no finish bonus.
 
 ## The picture
 
@@ -61,6 +63,8 @@ The tests need your `junglek.zip` and never copy it into the repository.
 - `test/jk/compare.sh`: the board against MAME 0.288 frame by frame: RAM, registers, pictures, every AY write and the sound. It needs `mame`, and `MAME_SRC` set to MAME's source at the same version.
 - `JK_ROMS=junglek.zip test/run.sh junglek junglek-usb junglek-noroms`: the plugin on the kit's model of the console, played from the keypad and from a USB pad, then replayed through the real kernel in MAME. `MAME_ROMPATH` is a folder with the ColecoVision BIOS.
 - `JUNGLEK_ZIP=junglek.zip test/run.sh junglek-need junglek-wrong`: the set where the menu found it, in a folder of its own, and a zip that isn't Jungle King's set. `junglek-wrong` needs no ROMs.
+- `JK_DSW="2f 01 fe" test/jk/compare.sh 3600 test/jk/game.script`: the same with the DIP switches set (DSW1, DSW2 and DSW3 in hex, here 5 lives, 1 coin for 2 credits and an extra life at 10000), MAME given them through a cfg file.
+- `JUNGLEK_ZIP=junglek.zip test/run.sh junglek-dips`: the settings page on the console's model. 5 lives set and kept in the `junglek.dip` the menu makes, the game started again with them, the same card again with the page left shut, a card whose page was never opened, and a card with no file, where the page says the change isn't saved.
 - `test/bench.c`: each list's time on the cart's CPU with `tools/armcount`. The top of the file says how to run it.
 
 `docs/testing.md` covers the model of the console, and `docs/simulator.md` covers playing it on the Mac with `sim/run.sh src`.

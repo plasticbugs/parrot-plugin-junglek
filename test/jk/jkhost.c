@@ -8,6 +8,9 @@
 // ZIP is your MAME junglek.zip (read with `unzip -p`, never copied). OUT
 // gets model.dump, model.pix (every PIXEVERY frames, 0 for none) and
 // model.taps. SCRIPT is an input script (tools/mame-compare/README.md).
+// JK_DSW="D1 D2 D3" sets the DIP switches (DSW1 DSW2 DSW3 in hex, as the
+// board reads them; MAME's defaults are 3f 00 ff), after jk_init as the
+// cart sets them; test/jk/compare.sh gives MAME the same through a cfg file.
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -140,6 +143,13 @@ int main(int argc, char **argv) {
     }
 
     jk_init(main_rom, snd_rom, gfx, prom);
+    const char *dsw = getenv("JK_DSW");
+    if (dsw && *dsw) {
+        char *e;
+        jk.dsw1 = (uint8_t)strtoul(dsw, &e, 16);
+        jk.dsw2 = (uint8_t)strtoul(e, &e, 16);
+        jk.dsw3 = (uint8_t)strtoul(e, NULL, 16);
+    }
     // the sound, as the cart makes it before its high-pass: OUT/model.f32
     // at the cart's rate (jksnd_rate), for tools/samplecmp.py
     snprintf(path, sizeof path, "%s/model.f32", out);

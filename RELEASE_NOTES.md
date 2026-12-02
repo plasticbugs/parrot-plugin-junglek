@@ -1,3 +1,7 @@
+0.1.6-dips (a test build, not a release):
+
+- Keypad 3, or a USB pad's Home button, opens the game's settings: lives, extra life, finish bonus and the price of a game, as the arcade's DIP switches. They're kept in `junglek.dip` next to the set, which cart firmware 1.14 or later makes. A change starts the game again.
+
 Changes since 0.1.2:
 
 - Your MAME set can go anywhere on the card now. With cart firmware 1.11 or later, the cart looks for `/ARCADE/junglek.zip`, and if it isn't there it asks you to pick the set once and remembers where it is. With older firmware it looks only in `/ARCADE` and `/JUNGLEK`.

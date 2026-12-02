@@ -160,6 +160,13 @@ int jkcart_start(const uint8_t *main_rom, const uint8_t *snd_rom, const uint8_t 
     return 1;
 }
 
+void jkcart_redraw(void) {
+    full = true;
+    if (pic_no) {                       // (before the first picture, full alone does it)
+        next_band = 0;
+        win_n = 0;
+    }
+}
 
 static uint64_t ran(int cpu) { return jk_total(cpu) - jk_idle_cycles[cpu]; }
 
