@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Parrot Cart
 //
 // Jungle King: Taito's Jungle King (1982) on the ColecoVision, from your own
-// MAME set (junglek.zip, in /JUNGLEK on the card or as /JUNGLEK.ZIP).
+// MAME set (junglek.zip: NEEDS /ARCADE/junglek.zip, wherever the menu found
+// it, or under an older menu /ARCADE, then /JUNGLEK and /JUNGLEK.ZIP).
 //
 // The board (jk.c, jkvid.c) runs as MAME 0.288 runs it, a list at a time
 // (lib/arcade): each list runs it for the list's 16.86 ms, sends 100
@@ -68,10 +69,11 @@ static void tick(void) {
 }
 
 // a screen of text: the name, then up to three lines (rows 8, 10 and 11)
-static void message(const char *l1, const char *l2, const char *l3) {
+static void message(const char *l0, const char *l1, const char *l2, const char *l3) {
     const char *row[24] = {0};
     uint8_t fg[24] = {0};
     row[3] = "JUNGLE KING", fg[3] = 11;
+    row[7] = l0, fg[7] = 15;
     row[8] = l1, fg[8] = 15;
     row[10] = l2, fg[10] = 14;
     row[11] = l3, fg[11] = 14;
@@ -92,8 +94,9 @@ static void message(const char *l1, const char *l2, const char *l3) {
     arc_screen_done(&jk_screen);
 }
 
-static void __attribute__((noreturn)) stop(const char *l1, const char *l2, const char *l3, const char *note) {
-    message(l1, l2, l3);
+static void __attribute__((noreturn)) stop(const char *l0, const char *l1, const char *l2, const char *l3,
+                                           const char *note) {
+    message(l0, l1, l2, l3);
     cvf_note(note);
     for (;;) tick();
 }
@@ -142,15 +145,19 @@ int main(void) {
     cvusb_start();
     jkcart_init();
     cvf_note("JK: loading");
-    message("LOADING THE ROMS", "", "");
+    message("", "LOADING THE ROMS", "", "");
 
-    // the ROMs, from /JUNGLEK (loose, or a zip) or /JUNGLEK.ZIP, through
-    // the board's state as the scratch (jk_init clears it after)
+    // the ROMs, from the set the menu found and the rest of its folder, or
+    // under an older menu /ARCADE, then /JUNGLEK (loose, or a zip) and
+    // /JUNGLEK.ZIP, through the board's state as the scratch (jk_init
+    // clears it after)
     for (int i = 0; i < JK_NROMS; i++)
         roms[i] = (arc_rom_t){jk_roms[i].name, jk_roms[i].size, jk_roms[i].crc, region[jk_roms[i].region] + jk_roms[i].at};
     if (!cvsd_card_in() || !cvsd_init() || fs_mount(jkcart_fs(), cvsd_read) != FS_OK)
-        stop("NO CARD", "", "", "JK: no card");
-    const uint32_t found = arc_roms_load(jkcart_fs(), "/JUNGLEK", "/JUNGLEK.ZIP", roms, JK_NROMS, (uint8_t *)&jk, sizeof jk, tick);
+        stop("", "NO CARD", "", "", "JK: no card");
+    bool menu;
+    const uint32_t found = arc_roms_need(jkcart_fs(), 0, CVPLUGIN_NEED0, "/JUNGLEK", "/JUNGLEK.ZIP", roms, JK_NROMS,
+                                         (uint8_t *)&jk, sizeof jk, tick, &menu);
     if (found != ARC_ROMS_ALL(JK_NROMS)) {
         const char *first;
         const int missing = arc_roms_missing(roms, JK_NROMS, found, &first);
@@ -158,12 +165,16 @@ int main(void) {
         put_s(put_s(put_u(put_s(put_u(l2, (unsigned long)missing), " OF "), JK_NROMS), " MISSING, FIRST"), "");
         put_s(put_s(put_u(put_s(note, "JK: "), (unsigned long)missing), " ROMs missing: "), first);
         note[32] = 0;
-        stop("PUT JUNGLEK.ZIP IN /JUNGLEK", l2, first, note);
+        if (menu) {                     // the set the menu gave: it asks for another next time
+            cvsd_need_bad(0);
+            stop("THAT ISN'T JUNGLE KING'S SET", "PICK IT AGAIN NEXT TIME", l2, first, note);
+        }
+        stop("PUT MAME'S JUNGLEK.ZIP", "IN /ARCADE ON THE CARD", l2, first, note);
     }
     while (pending) tick();             // (the last plain list taken)
 
     // the board, its sound and its picture
-    if (!jkcart_start(main_rom, snd_rom, gfx, prom)) stop("THE PICTURE WON'T FIT", "", "", "JK: no squeeze");
+    if (!jkcart_start(main_rom, snd_rom, gfx, prom)) stop("", "THE PICTURE WON'T FIT", "", "", "JK: no squeeze");
     arc_late_start(&late, cvf_frames(), cvf_waiting());
     cvf_note("JK");
     uint32_t pics = 0, t_note = time_us_32(), worst = 0;

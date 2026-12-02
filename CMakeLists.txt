@@ -55,6 +55,6 @@ set_property(SOURCE ${usb_os} APPEND PROPERTY COMPILE_OPTIONS -Os)
 
 # The plugin (docs/plugin-rules.md): the ID is yours for good; the version
 # is the release's tag without its v.
-cvcart_plugin(jungle_king ID parrotcart.junglek NAME "Jungle King" VERSION 0.1.4 BY "Parrot Cart"
+cvcart_plugin(jungle_king ID parrotcart.junglek NAME "Jungle King" VERSION 0.1.5 BY "Parrot Cart"
               ICON src/icon.txt README README.md FILE JUNGLEK.CVP
-              HOME /JUNGLEK)
+              NEEDS /ARCADE/junglek.zip)

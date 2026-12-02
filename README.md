@@ -14,7 +14,7 @@ Taito's Jungle King (1982) on the ColecoVision. The arcade board runs on the car
 ## What it needs
 
 - Copy `JUNGLEK.CVP` to `/PLUGINS/ARCADE` on the card.
-- Copy your MAME `junglek.zip` (MAME 0.288's set, 21 files) to `/JUNGLEK`. The files can also go there loose, unzipped. The plugin checks each one and names the first that's missing or wrong.
+- Your MAME set "junglek" (MAME 0.288's set, 21 files) can go anywhere on the card, as `junglek.zip` or as its loose files. The cart looks for `/ARCADE/junglek.zip` first. If it isn't there, the cart asks you to pick it the first time and remembers where it is. For loose files, pick any one of them. The plugin checks each one and names the first that's missing or wrong. Cart firmware older than 1.11 looks only in `/ARCADE` and `/JUNGLEK`.
 - For a USB pad, you need a powered USB hub between it and the cart, because the cart can't power it.
 
 The game is set the way MAME sets it: 3 lives, 1 coin for 1 credit, no extra lives.
@@ -60,6 +60,7 @@ The tests need your `junglek.zip` and never copy it into the repository.
 
 - `test/jk/compare.sh`: the board against MAME 0.288 frame by frame: RAM, registers, pictures, every AY write and the sound. It needs `mame`, and `MAME_SRC` set to MAME's source at the same version.
 - `JK_ROMS=junglek.zip test/run.sh junglek junglek-usb junglek-noroms`: the plugin on the kit's model of the console, played from the keypad and from a USB pad, then replayed through the real kernel in MAME. `MAME_ROMPATH` is a folder with the ColecoVision BIOS.
+- `JUNGLEK_ZIP=junglek.zip test/run.sh junglek-need junglek-wrong`: the set where the menu found it, in a folder of its own, and a zip that isn't Jungle King's set. `junglek-wrong` needs no ROMs.
 - `test/bench.c`: each list's time on the cart's CPU with `tools/armcount`. The top of the file says how to run it.
 
 `docs/testing.md` covers the model of the console, and `docs/simulator.md` covers playing it on the Mac with `sim/run.sh src`.

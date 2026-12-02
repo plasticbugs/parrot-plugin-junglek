@@ -68,7 +68,7 @@ fi
 # one list into the next, instead of failing lists longer than a frame.
 run() {
     run_one "$@"
-    unset PC_SCRIPT PC_END PC_CARD PC_OPEN PC_ID PC_NO_PSRAM PC_NO_LAUNCH PC_BACK_TO_BACK PC_B2B_T PC_B2B_PSG
+    unset PC_SCRIPT PC_END PC_CARD PC_OPEN PC_ID PC_NO_PSRAM PC_NO_LAUNCH PC_BACK_TO_BACK PC_B2B_T PC_B2B_PSG PC_NEED0 PC_NEED1 PC_NEED2 PC_NEED3
 }
 run_one() {
     name=$1; dir=$2; shift 2
@@ -87,12 +87,12 @@ run_one() {
     set +f; IFS=' 	'"$nl"
     if [ $built = 0 ]; then
         echo "  the Mac build FAILED:"; sed 's/^/    /' "$o/build.log" | head -20; status=1
-        unset PC_SCRIPT PC_OPEN PC_CARD PC_NO_PSRAM PC_END PC_BACK_TO_BACK PC_B2B_T PC_B2B_PSG; return 0
+        unset PC_SCRIPT PC_OPEN PC_CARD PC_NO_PSRAM PC_END PC_BACK_TO_BACK PC_B2B_T PC_B2B_PSG PC_NEED0 PC_NEED1 PC_NEED2 PC_NEED3; return 0
     fi
     if grep -v '^ld: warning' "$o/build.log" | grep -q 'warning:'; then echo "  FAIL: warnings:"; grep 'warning:' "$o/build.log" | sed 's/^/    /' | head; status=1; fi
     PC_OUT=$o "$o/run" || status=1
     # (sh keeps a function's VAR=value prefixes set after it: not into the next run)
-    unset PC_SCRIPT PC_OPEN PC_CARD PC_NO_PSRAM PC_END PC_BACK_TO_BACK PC_B2B_T PC_B2B_PSG
+    unset PC_SCRIPT PC_OPEN PC_CARD PC_NO_PSRAM PC_END PC_BACK_TO_BACK PC_B2B_T PC_B2B_PSG PC_NEED0 PC_NEED1 PC_NEED2 PC_NEED3
     for want in "$@"; do
         grep -Eq -- "$want" "$o/log.txt" || { echo "  FAIL: nothing in $o/log.txt matches: $want"; status=1; }
     done
@@ -288,6 +288,31 @@ if wanted junglek-usb; then
         PC_CARD=$out/jk-roms.cdr PC_END=16000 \
             PC_SCRIPT="2000:pad= 6000:pad=minus 6150:pad= 7000:pad=plus 7150:pad= 10000:pad=right 10600:pad=right+south 10800:pad= 15800:snap=usb" \
             jk junglek-usb 'usb: the port is a host' 'note "JK [0-9]+/s 0 late' 'back to the menu'
+    fi
+fi
+# The set the menu found (firmware 1.11, PC_NEED0) when it isn't Jungle
+# King's: the screen says which files are missing, and the menu is told it
+# was the wrong one (cvsd_need_bad), so it asks for another next time
+if wanted junglek-wrong; then
+    t=$out/jk-tree-wrong
+    rm -rf "$t"; mkdir -p "$t/MAME"
+    python3 -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1], "w").writestr("readme.txt", "not a ROM")' "$t/MAME/junglek.zip"
+    "$kit/tools/mkcard.sh" "$t" "$out/jk-wrong.cdr" fat32 >/dev/null
+    PC_CARD=$out/jk-wrong.cdr PC_NEED0=/MAME/junglek.zip PC_END=3000 \
+        jk junglek-wrong 'note "JK: 21 ROMs missing: kn21-1.bin' 'cvsd_need_bad\(0\): /MAME/junglek.zip'
+fi
+# With JUNGLEK_ZIP=junglek.zip (the user's own set; JK_ROMS does too): the
+# set where the menu found it, in a folder of the user's own
+if wanted junglek-need; then
+    need_zip=${JUNGLEK_ZIP:-${JK_ROMS:-}}
+    if [ -z "$need_zip" ]; then echo "junglek-need: not run (JUNGLEK_ZIP isn't set: your MAME junglek.zip)"
+    else
+        t=$out/jk-tree-need
+        rm -rf "$t"; mkdir -p "$t/MAME/roms"
+        cp "$need_zip" "$t/MAME/roms/junglek.zip"
+        "$kit/tools/mkcard.sh" "$t" "$out/jk-need.cdr" fat32 >/dev/null
+        PC_CARD=$out/jk-need.cdr PC_NEED0=/MAME/roms/junglek.zip PC_END=4000 \
+            jk junglek-need 'note "JK [0-9]+/s'
     fi
 fi
 # ---- the examples ----
