@@ -53,6 +53,6 @@ cvcart_features(jungle_king PADS CARD)
 
 # The plugin (docs/plugin-rules.md): the ID is yours for good; the version
 # is the release's tag without its v.
-cvcart_plugin(jungle_king ID parrotcart.junglek NAME "Jungle King" VERSION 0.1.7 BY "Parrot Cart"
+cvcart_plugin(jungle_king ID parrotcart.junglek NAME "Jungle King" VERSION 0.1.8 BY "Parrot Cart"
               ICON src/icon.txt README README.md FILE JUNGLEK.CVP
               NEEDS /ARCADE/junglek.zip USES dips)
